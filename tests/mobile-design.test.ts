@@ -427,7 +427,9 @@ describe('Mobile Frontend Design & UX Specifications', () => {
     expect(htmlRule).not.toMatch(/(?:^|[\s;])height:\s*100%/);
     expect(extractBlocks(themeCss, /\bbody\s*\{/)).toMatch(/overflow-x:\s*clip/);
     expect(extractBlocks(modalCss, /html\.modal-open\s*\{/)).toMatch(/overflow:\s*hidden/);
-    expect(extractBlocks(modalCss, /body\.modal-open\s*\{/)).not.toMatch(/overflow(?:-x|-y)?:\s*hidden/);
+    const bodyModalOpenRule = extractBlocks(modalCss, /(?:^|[},])\s*[^,{]*\bbody\.modal-open\b[^{]*\{/);
+    expect(bodyModalOpenRule).toMatch(/touch-action:\s*none/);
+    expect(bodyModalOpenRule).not.toMatch(/overflow(?:-x|-y)?:\s*hidden/);
 
     // Mobile .header-inner uses padding-block only (never clobbering .app-container horizontal safe-area padding)
     // and keeps Row 1 on a single row via flex: 1 1 0 on .header-inner .brand-section + flex-shrink: 0 on .header-actions
@@ -435,7 +437,7 @@ describe('Mobile Frontend Design & UX Specifications', () => {
     const mobileHeaderInner = extractBlocks(mobile768Block, /\.header-inner\s*\{/);
     expect(mobileHeaderInner).toContain('padding-block:');
     expect(mobileHeaderInner).not.toMatch(/\bpadding(?:-(?:inline(?:-(?:start|end))?|left|right))?\s*:/);
-    expect(extractBlocks(mobile768Block, /(?:\.header-inner\s+)?\.brand-section\s*\{/)).toMatch(/flex:\s*1\s+1\s+0/);
+    expect(extractBlocks(mobile768Block, /\.header-inner\s+\.brand-section\s*\{/)).toMatch(/flex:\s*1\s+1\s+0/);
     expect(extractBlocks(mobile768Block, /\.header-actions\s*\{/)).toMatch(/flex-shrink:\s*0/);
     expect(extractBlocks(layoutCss, /\.brand-section\s*\{/)).toMatch(/min-width:\s*0/);
     expect(extractBlocks(layoutCss, /\.brand-text\s*\{/)).toMatch(/min-width:\s*0/);
@@ -456,6 +458,15 @@ describe('Mobile Frontend Design & UX Specifications', () => {
     expect(pickerInfoRule).toMatch(/flex:\s*1\s+1\s+0/);
     expect(pickerInfoRule).toMatch(/min-width:\s*0/);
     expect(extractBlocks(pickerCss, /\.picker-station-row\s+\.station-name-wrap\s*\{/)).toMatch(/min-width:\s*0/);
+    expect(
+      extractBlocks(pickerCss, /(?:^|[},])\s*[^,{]*\.picker-station-row\s+\.station-name(?![-\w])[^{]*\{/)
+    ).toMatch(/overflow-wrap:\s*break-word/);
+    expect(
+      extractBlocks(pickerCss, /(?:^|[},])\s*[^,{]*\.picker-station-row\s+\.station-subname(?![-\w])[^{]*\{/)
+    ).toMatch(/overflow-wrap:\s*break-word/);
+    const pickerMobile650 = extractBlocks(pickerCss, /@media\s*\(max-width:\s*650px\)\s*\{/);
+    expect(extractBlocks(pickerMobile650, /\.picker-station-row\s*\{/)).toMatch(/gap:\s*0\.5rem/);
+    expect(extractBlocks(pickerMobile650, /\.picker-station-info\s*\{/)).toMatch(/gap:\s*0\.5rem/);
     const pickerAddBtnRule = extractBlocks(pickerCss, /\.picker-add-btn\s*\{/);
     expect(pickerAddBtnRule).toMatch(/flex-shrink:\s*0/);
     expect(pickerAddBtnRule).toMatch(/white-space:\s*nowrap/);

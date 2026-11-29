@@ -31,9 +31,9 @@ describe("CSS rendering performance", () => {
     const layoutCss = readFileSync(`${process.cwd()}/src/styles/layout.css`, "utf-8");
     const boardCss = readFileSync(`${process.cwd()}/src/styles/board.css`, "utf-8");
 
-    expect(layoutCss).not.toMatch(/\.modal-overlay\b|\.settings-row\b|\.toggle-switch\b|\.picker-search-wrap\b/);
+    expect(layoutCss).not.toMatch(/\.modal-overlay\b|\.settings-row\b|\.toggle-switch\b|\.picker-search-wrap\b|\.picker-station-info\b/);
     expect(layoutCss).not.toMatch(/\.alert-card\b|\.alerts-list\b|\.alerts-loading-skeleton\b/);
-    expect(boardCss).not.toMatch(/\.picker-station-row\b|\.picker-add-btn\b|\.picker-filter-pills\b/);
+    expect(boardCss).not.toMatch(/\.picker-station-row\b|\.picker-station-info\b|\.picker-add-btn\b|\.picker-filter-pills\b/);
   });
 
   it("preconnects to both OneBusAway and Sound Transit alerts origins in index.html", () => {
