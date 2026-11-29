@@ -95,6 +95,11 @@
 
 .picker-station-row .station-name {
   font-size: 1rem;
+  overflow-wrap: break-word;
+}
+
+.picker-station-row .station-subname {
+  overflow-wrap: break-word;
 }
 
 @media (hover: hover) {
@@ -275,9 +280,14 @@
 }
 
 @media (max-width: 650px) {
-  /* Picker rows need more tap area */
+  /* Picker rows need more tap area and tighter horizontal gap on narrow screens */
   .picker-station-row {
     padding: 0.85rem 1rem;
+    gap: 0.5rem;
+  }
+
+  .picker-station-info {
+    gap: 0.5rem;
   }
 }
 
