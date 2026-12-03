@@ -8,22 +8,38 @@ Real-time departure countdowns and station tracking for Seattle's Sound Transit 
 
 ## ✨ Features
 
-- **Real-Time Live Departures**: Direct client-side integration with Puget Sound OneBusAway for accurate arrival countdowns, platform statuses, and delay alerts.
-- **Full 1 Line & 2 Line Coverage**: Complete support for all stations across King and Snohomish counties, including Lynnwood Link and East Link extensions.
-- **Station Dashboard**: Side-by-side platform views, dynamic approach track animations, and directional filtering.
-- **Favorites & Search**: Star your daily commuter stations for instant access on startup, or search any stop in seconds.
-- **Interactive System Map**: Built-in SVG vector schematic map with pan/zoom controls and line highlights.
-- **Progressive Web App (PWA)**: Installable on iOS, Android, and Desktop with offline caching and background battery optimizations.
-- **Modern Glassmorphic UI**: Dynamic line theming (Emerald 1 Line / Cobalt 2 Line), system dark mode, and reduced motion accessibility.
+- **Real-Time Live Departures**: Direct client-side integration with Puget Sound OneBusAway for arrival countdowns, platform statuses, and scheduled vs. predicted indicators.
+- **Live Service Alerts**: Dedicated Alerts tab powered by Sound Transit's GTFS-RT alerts feed with line filtering, severity/effect badges, affected-station chips, and hourly `:00`-aligned refresh.
+- **Full 1 Line & 2 Line Coverage**: Support for all Sound Transit Link Light Rail stations across King and Snohomish counties, including Lynnwood Link, Federal Way Link, and East Link extensions.
+- **Station Dashboard**: Side-by-side platform views, dynamic approach track animations, directional filtering, and 12h/24h time format settings.
+- **Favorites & Search**: Star daily commuter stations for instant startup access, or search and filter any stop in the lazy-loaded station picker.
+- **Interactive System Map & Transit Guide**: Built-in SVG vector schematic map with pan/zoom controls and line highlights, plus an in-app Transit Guide (fares, ORCA tapping rules, pet policy, and customer support links).
+- **Mobile-First PWA**: Installable on iOS, Android, and desktop with offline asset caching, swipe-to-dismiss bottom-sheet modals, 44px touch targets, safe-area inset support, and background polling pause.
+- **Glassmorphic UI & Performance**: Dynamic line theming (Emerald 1 Line / Cobalt 2 Line), lazy-loaded modal/map/alerts chunks, self-hosted variable fonts, and `prefers-reduced-motion` accessibility.
+
+---
+
+## 🚀 Development
+
+Requires Node.js and npm:
+
+```bash
+npm install
+npm run dev        # Start local Vite dev server
+npm test           # Run Vitest unit & integration suite
+npm run typecheck  # Run TypeScript type checker (tsc)
+npm run build      # Typecheck and build production bundle to dist/
+npm run preview    # Preview production build locally
+```
 
 ---
 
 ## 🛠️ Tech Stack
 
-- **Language & Runtime**: TypeScript (Strict Mode)
+- **Language**: TypeScript (Strict Mode)
 - **Bundler & Build**: Vite
-- **Styling**: Vanilla CSS, Glassmorphism design tokens
-- **Testing**: Vitest with jsdom
+- **Styling**: Vanilla CSS with design tokens, lazy-loaded component stylesheets, and self-hosted variable fonts (`Inter`, `Outfit`)
+- **Testing**: Vitest + jsdom
 - **Deployment**: GitHub Pages (Automated via GitHub Actions)
 
 ---
@@ -31,7 +47,7 @@ Real-time departure countdowns and station tracking for Seattle's Sound Transit 
 ## 🙏 Credits & Data Sources
 
 - [OneBusAway Puget Sound](https://onebusaway.org/) — Real-time arrival predictions and vehicle tracking API.
-- [Sound Transit](https://www.soundtransit.org/) — Link Light Rail schedule data and transit feeds.
+- [Sound Transit](https://www.soundtransit.org/) — Link Light Rail GTFS-RT service alerts feed, schedule data, and transit guides.
 - [Transit Tracker API](https://github.com/tjhorner/transit-tracker-api) — Inspiration for departure board concepts.
 
 ---
