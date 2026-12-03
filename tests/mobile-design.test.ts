@@ -419,7 +419,7 @@ describe('Mobile Frontend Design & UX Specifications', () => {
     };
 
     const extractSelectorBlocks = (css: string, selector: RegExp): string =>
-      extractBlocks(css, new RegExp(`(?:^|[{},])\\s*(?:${selector.source})\\s*(?:,[^{]*)?\\{`, selector.flags));
+      extractBlocks(css, new RegExp(`(?:^|[{},;])\\s*(?:${selector.source})\\s*(?:,[^{;]*)?\\{`, selector.flags));
 
     const stripNestedAtRules = (css: string): string => {
       const stripped = css.replace(/\/\*[\s\S]*?\*\//g, '');
@@ -446,27 +446,31 @@ describe('Mobile Frontend Design & UX Specifications', () => {
     // Both html and body clip horizontal spillover without fixed html height.
     // Modal scroll lock puts overflow: hidden ONLY on html.modal-open (not body.modal-open)
     // so body never becomes a nested scroll container that detaches sticky .app-header mid-scroll.
-    const htmlRule = extractBlocks(themeCss, /\bhtml\s*\{/);
+    const topLevelThemeCss = stripNestedAtRules(themeCss);
+    const htmlRule = extractSelectorBlocks(topLevelThemeCss, /html/);
     expect(htmlRule).toMatch(/overflow-x:\s*clip/);
     expect(htmlRule).toMatch(/min-height:\s*100%/);
     expect(htmlRule).not.toMatch(/(?:^|[\s;])height:\s*100%/);
-    expect(extractBlocks(themeCss, /\bbody\s*\{/)).toMatch(/overflow-x:\s*clip/);
+    expect(extractSelectorBlocks(topLevelThemeCss, /body/)).toMatch(/overflow-x:\s*clip/);
     const topLevelModalCss = stripNestedAtRules(modalCss);
-    const bodyModalOpenSelector = /(?:html(?:\.[-\w]+)?\s+)?body\.modal-open/;
+    const bodyModalOpenTouchSelector =
+      /(?:html(?:\.[-\w]+)?\s*(?:>\s*)?)?body\.modal-open|html\.modal-open\s*(?:>\s*)?body/;
+    const bodyInModalCssSelector = /(?:html(?:\.[-\w]+)?\s*(?:>\s*)?)?body(?:\.[-\w]+)*/;
     expect(extractSelectorBlocks(topLevelModalCss, /html\.modal-open/)).toMatch(/overflow:\s*hidden/);
-    expect(extractSelectorBlocks(topLevelModalCss, bodyModalOpenSelector)).toMatch(/touch-action:\s*none/);
-    expect(extractSelectorBlocks(modalCss, bodyModalOpenSelector)).not.toMatch(/overflow(?:-x|-y)?:\s*hidden/);
+    expect(extractSelectorBlocks(topLevelModalCss, bodyModalOpenTouchSelector)).toMatch(/touch-action:\s*none/);
+    expect(extractSelectorBlocks(modalCss, bodyInModalCssSelector)).not.toMatch(/overflow(?:-x|-y)?:\s*hidden/);
 
     // Mobile .header-inner uses padding-block only (never clobbering .app-container horizontal safe-area padding)
     // and keeps Row 1 on a single row via flex: 1 1 0 on .header-inner .brand-section + flex-shrink: 0 on .header-actions
+    const topLevelLayoutCss = stripNestedAtRules(layoutCss);
     const mobile768Block = extractBlocks(layoutCss, /@media\s*\(max-width:\s*768px\)\s*\{/);
-    const mobileHeaderInner = extractBlocks(mobile768Block, /\.header-inner\s*\{/);
+    const mobileHeaderInner = extractSelectorBlocks(mobile768Block, /\.header-inner/);
     expect(mobileHeaderInner).toContain('padding-block:');
     expect(mobileHeaderInner).not.toMatch(/\bpadding(?:-(?:inline(?:-(?:start|end))?|left|right))?\s*:/);
     expect(extractSelectorBlocks(mobile768Block, /\.header-inner\s+\.brand-section/)).toMatch(/flex:\s*1\s+1\s+0/);
-    expect(extractBlocks(mobile768Block, /\.header-actions\s*\{/)).toMatch(/flex-shrink:\s*0/);
-    expect(extractBlocks(layoutCss, /\.brand-section\s*\{/)).toMatch(/min-width:\s*0/);
-    expect(extractBlocks(layoutCss, /\.brand-text\s*\{/)).toMatch(/min-width:\s*0/);
+    expect(extractSelectorBlocks(mobile768Block, /\.header-actions/)).toMatch(/flex-shrink:\s*0/);
+    expect(extractSelectorBlocks(topLevelLayoutCss, /\.brand-section/)).toMatch(/min-width:\s*0/);
+    expect(extractSelectorBlocks(topLevelLayoutCss, /\.brand-text/)).toMatch(/min-width:\s*0/);
 
     // StationPickerModal rows use dedicated .picker-station-info (decoupled from header .brand-section)
     // with row gap and non-shrinking action button
@@ -490,20 +494,21 @@ describe('Mobile Frontend Design & UX Specifications', () => {
     const pickerMobile650 = extractBlocks(pickerCss, /@media\s*\(max-width:\s*650px\)\s*\{/);
     expect(extractSelectorBlocks(pickerMobile650, /\.picker-station-row/)).toMatch(/gap:\s*0\.5rem/);
     expect(extractSelectorBlocks(pickerMobile650, /\.picker-station-info/)).toMatch(/gap:\s*0\.5rem/);
-    const pickerAddBtnRule = extractBlocks(pickerCss, /\.picker-add-btn\s*\{/);
+    const pickerAddBtnRule = extractSelectorBlocks(topLevelPickerCss, /\.picker-add-btn/);
     expect(pickerAddBtnRule).toMatch(/flex-shrink:\s*0/);
     expect(pickerAddBtnRule).toMatch(/white-space:\s*nowrap/);
 
     // Grid tracks clamp to 100% above 640px (notched landscape) and use minmax(0, 1fr) on mobile
-    expect(extractBlocks(boardCss, /\.stations-grid\s*\{/)).toMatch(/minmax\(min\(540px,\s*100%\),\s*1fr\)/);
+    const topLevelBoardCss = stripNestedAtRules(boardCss);
+    expect(extractSelectorBlocks(topLevelBoardCss, /\.stations-grid/)).toMatch(/minmax\(min\(540px,\s*100%\),\s*1fr\)/);
     const mobile640Block = extractBlocks(boardCss, /@media\s*\(max-width:\s*640px\)\s*\{/);
-    expect(extractBlocks(mobile640Block, /\.stations-grid\s*\{/)).toMatch(/grid-template-columns:\s*minmax\(0,\s*1fr\)/);
+    expect(extractSelectorBlocks(mobile640Block, /\.stations-grid/)).toMatch(/grid-template-columns:\s*minmax\(0,\s*1fr\)/);
 
     // Picker search input shrinks inside flex container, and full-screen modals avoid 100vw & uncap max-width on mobile
-    expect(extractBlocks(pickerCss, /\.picker-search-input\s*\{/)).toMatch(/min-width:\s*0/);
+    expect(extractSelectorBlocks(topLevelPickerCss, /\.picker-search-input/)).toMatch(/min-width:\s*0/);
     expect(faqCss).not.toMatch(/width:\s*100vw/);
     const faqMobile768 = extractBlocks(faqCss, /@media\s*\(max-width:\s*768px\)\s*\{/);
-    expect(extractBlocks(faqMobile768, /\.modal-container\.faq-modal-container\s*\{/)).toMatch(/max-width:\s*100%/);
+    expect(extractSelectorBlocks(faqMobile768, /\.modal-container\.faq-modal-container/)).toMatch(/max-width:\s*100%/);
     expect(mapCss).not.toMatch(/(?:max-)?width:\s*100vw/);
   });
 });
