@@ -455,10 +455,15 @@ describe('Mobile Frontend Design & UX Specifications', () => {
     const topLevelModalCss = stripNestedAtRules(modalCss);
     const bodyModalOpenTouchSelector =
       /(?:html(?:\.[-\w]+)?\s*(?:>\s*)?)?body\.modal-open|html\.modal-open\s*(?:>\s*)?body/;
-    const bodyInModalCssSelector = /(?:html(?:\.[-\w]+)?\s*(?:>\s*)?)?body(?:\.[-\w]+)*/;
+    const compoundQualifier = '(?:\\.[-\\w]+|\\[[^\\]]*\\]|:(?!:)[-\\w]+(?:\\([^)]*\\))?)*';
+    const bodyInModalCssSelector = new RegExp(
+      `(?:(?:html|:root)${compoundQualifier}\\s*(?:>\\s*)?)?body${compoundQualifier}`
+    );
     expect(extractSelectorBlocks(topLevelModalCss, /html\.modal-open/)).toMatch(/overflow:\s*hidden/);
     expect(extractSelectorBlocks(topLevelModalCss, bodyModalOpenTouchSelector)).toMatch(/touch-action:\s*none/);
-    expect(extractSelectorBlocks(modalCss, bodyInModalCssSelector)).not.toMatch(/overflow(?:-x|-y)?:\s*hidden/);
+    expect(extractSelectorBlocks(modalCss, bodyInModalCssSelector)).not.toMatch(
+      /overflow(?:-(?:x|y|block|inline))?:\s*[^;}]*\b(?:hidden|auto|scroll)\b/
+    );
 
     // Mobile .header-inner uses padding-block only (never clobbering .app-container horizontal safe-area padding)
     // and keeps Row 1 on a single row via flex: 1 1 0 on .header-inner .brand-section + flex-shrink: 0 on .header-actions

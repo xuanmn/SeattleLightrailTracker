@@ -4,6 +4,9 @@
   "version": "1.0.0",
   "description": "Live real-time Sound Transit Link Light Rail departure countdowns and station tracking for Seattle Line 1 and Line 2.",
   "type": "module",
+  "engines": {
+    "node": "^22.22.2 || ^24.15.0 || >=26.0.0"
+  },
   "keywords": [
     "seattle",
     "sound-transit",

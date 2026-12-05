@@ -13,7 +13,7 @@ Real-time departure countdowns and station tracking for Seattle's Sound Transit 
 - **Full 1 Line & 2 Line Coverage**: Support for all Sound Transit Link Light Rail stations across King and Snohomish counties, including Lynnwood Link, Federal Way Link, and East Link extensions.
 - **Station Dashboard**: Side-by-side platform views, dynamic approach track animations, directional filtering, and 12h/24h time format settings.
 - **Favorites & Station Discovery**: Star daily commuter stations for instant startup access (`My Stations`), browse the full corridor (`All Stations`), or search and filter stops in the lazy-loaded station picker when starting from an empty board.
-- **Interactive System Map & Transit Guide**: Built-in SVG vector schematic map with touch, pointer, and keyboard pan/zoom and line highlights, plus an in-app Transit Guide (fares, ORCA tapping rules, pet policy, and customer support links).
+- **Interactive System Map & Transit Guide**: Built-in SVG vector schematic map with touch, mouse/trackpad (drag & wheel), and keyboard pan/zoom plus line highlights, alongside an in-app Transit Guide (fares, ORCA tapping rules, pet policy, and customer support links).
 - **Mobile-First PWA**: Installable on iOS, Android, and desktop with offline asset caching, swipe-to-dismiss bottom-sheet modals, 44px touch targets, safe-area inset support, and background polling pause.
 - **Glassmorphic UI & Performance**: Dynamic line theming (Emerald 1 Line / Cobalt 2 Line), lazy-loaded modal/map/alerts chunks, self-hosted variable fonts, and `prefers-reduced-motion` accessibility.
 
@@ -21,7 +21,7 @@ Real-time departure countdowns and station tracking for Seattle's Sound Transit 
 
 ## 🚀 Development
 
-Requires Node.js 22+ and npm:
+Requires Node.js 22.22.2+ (or 24.15+ / 26+) and npm:
 
 ```bash
 npm install
