@@ -16,13 +16,13 @@ const REQUEST_TIMEOUT_MS = 6000;
 
 const ALERTS_POLL_INTERVAL_MS = 60 * 60 * 1000;
 const ALERTS_MIN_REFETCH_GAP_MS = 15 * 60 * 1000;
-const ALERTS_ERROR_RETRY_MS = 5 * 60 * 1000;
+const ALERTS_ERROR_RETRY_MS = 15 * 60 * 1000;
 const CLOCK_SKEW_TOLERANCE_MS = 60 * 1000;
 
 /**
  * Determine whether cached alerts should be refreshed on the next poll tick or tab open.
  * Aligns healthy refreshes to :00 clock boundaries, skipping the upcoming :00 if fetched
- * within 15 minutes before it. Retries failed fetches every 5 minutes regardless of :00.
+ * within 15 minutes before it. Retries failed fetches every 15 minutes regardless of :00.
  */
 export function isAlertsFetchStale(
   lastFetchAt: number | null,

@@ -1080,7 +1080,7 @@ describe('TransitTrackerApp Service Alerts Integration', () => {
       await vi.advanceTimersByTimeAsync(60 * 1000);
       expect(countAlertCalls()).toBe(5);
 
-      // Transient failure at 14:55:37 (5m before 15:00) MUST retry at 15:00:37 (NOT skipped by 15m window)
+      // Transient failure at 14:55:37 (5m before 15:00) waits 15m (until 15:10:37) and does NOT wait until 16:00
       await vi.advanceTimersByTimeAsync(55 * 60 * 1000); // 14:55:37
       shouldFailAlert = true;
       window.dispatchEvent(new Event('offline'));
@@ -1088,7 +1088,10 @@ describe('TransitTrackerApp Service Alerts Integration', () => {
       await vi.advanceTimersByTimeAsync(25);
       expect(countAlertCalls()).toBe(6);
 
-      await vi.advanceTimersByTimeAsync(5 * 60 * 1000); // 15:00:37 -> error retry recovers (Call 7)
+      await vi.advanceTimersByTimeAsync(5 * 60 * 1000); // 15:00:37 -> still in 15m error cooldown
+      expect(countAlertCalls()).toBe(6);
+
+      await vi.advanceTimersByTimeAsync(10 * 60 * 1000); // 15:10:37 -> error retry recovers (Call 7)
       expect(countAlertCalls()).toBe(7);
 
       // Sleep across 16:00 and wake on visibility resume at 16:47:00 -> fetches immediately (Call 8) and skips 17:00
@@ -1223,7 +1226,7 @@ describe('TransitTrackerApp Service Alerts Integration', () => {
     app.destroy();
   });
 
-  it('retries failed alerts after 5 minutes (not 1 hour), recovers on stale tab open or online reconnect, and never aborts an in-flight alerts fetch on interval ticks', async () => {
+  it('retries failed alerts after 15 minutes (not 1 hour), recovers on stale tab open or online reconnect, and never aborts an in-flight alerts fetch on interval ticks', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date(Date.UTC(2026, 10, 21, 10, 0, 0)));
 
@@ -1238,7 +1241,7 @@ describe('TransitTrackerApp Service Alerts Integration', () => {
         if (alertCallNum === 1) {
           return Promise.resolve({ ok: false, status: 503, statusText: 'Service Unavailable' });
         }
-        // Call 2 (5-min retry): slow in-flight request that spans a 60s PollScheduler tick
+        // Call 2 (15-min retry): slow in-flight request that spans a 60s PollScheduler tick
         if (alertCallNum === 2) {
           return new Promise((resolve, reject) => {
             init?.signal?.addEventListener('abort', () => {
@@ -1288,11 +1291,11 @@ describe('TransitTrackerApp Service Alerts Integration', () => {
       expect(document.querySelector('.alerts-error-card')).not.toBeNull();
       expect(alertCallNum).toBe(1);
 
-      // 4 minutes pass: still within 5-minute error retry cooldown
-      await vi.advanceTimersByTimeAsync(4 * 60 * 1000);
+      // 14 minutes pass: still within 15-minute error retry cooldown
+      await vi.advanceTimersByTimeAsync(14 * 60 * 1000);
       expect(alertCallNum).toBe(1);
 
-      // Advance 1 more minute (crossing the 5-minute error retry mark at t=300s): retry starts (call 2)
+      // Advance 1 more minute (crossing the 15-minute error retry mark at t=900s): retry starts (call 2)
       await vi.advanceTimersByTimeAsync(60 * 1000);
       expect(alertCallNum).toBe(2);
 

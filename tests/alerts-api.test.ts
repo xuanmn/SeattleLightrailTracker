@@ -581,14 +581,14 @@ describe('isAlertsFetchStale', () => {
     expect(isAlertsFetchStale(subSecondBefore, hourAt(13, 0, 0, 0), false)).toBe(true);
   });
 
-  it('retries errors after 5 minutes even when within 15 minutes of :00', () => {
+  it('retries errors after 15 minutes even when within 15 minutes of :00', () => {
     const failedAt = hourAt(11, 55, 0, 0);
-    expect(isAlertsFetchStale(failedAt, hourAt(11, 59, 59, 999), true)).toBe(false);
-    expect(isAlertsFetchStale(failedAt, hourAt(12, 0, 0, 0), true)).toBe(true);
+    expect(isAlertsFetchStale(failedAt, hourAt(12, 9, 59, 999), true)).toBe(false);
+    expect(isAlertsFetchStale(failedAt, hourAt(12, 10, 0, 0), true)).toBe(true);
 
     const failedAt59 = hourAt(11, 59, 0, 0);
-    expect(isAlertsFetchStale(failedAt59, hourAt(12, 3, 59, 999), true)).toBe(false);
-    expect(isAlertsFetchStale(failedAt59, hourAt(12, 4, 0, 0), true)).toBe(true);
+    expect(isAlertsFetchStale(failedAt59, hourAt(12, 13, 59, 999), true)).toBe(false);
+    expect(isAlertsFetchStale(failedAt59, hourAt(12, 14, 0, 0), true)).toBe(true);
   });
 
   it('recovers from backward wall-clock jumps (> 60s) while tolerating minor NTP jitter', () => {
