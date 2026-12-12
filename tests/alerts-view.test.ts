@@ -1094,20 +1094,26 @@ describe('TransitTrackerApp Service Alerts Integration', () => {
       await vi.advanceTimersByTimeAsync(10 * 60 * 1000); // 15:10:37 -> error retry recovers (Call 7)
       expect(countAlertCalls()).toBe(7);
 
-      // Sleep across 16:00 and wake on visibility resume at 16:47:00 -> fetches immediately (Call 8) and skips 17:00
+      // Recovery at 15:10:37 is 49m before 16:00, so healthy hourly sync resumes on 16:00 (Call 8)
+      await vi.advanceTimersByTimeAsync(49 * 60 * 1000); // 15:59:37
+      expect(countAlertCalls()).toBe(7);
+      await vi.advanceTimersByTimeAsync(60 * 1000); // 16:00:37
+      expect(countAlertCalls()).toBe(8);
+
+      // Sleep across 17:00 and wake on visibility resume at 17:47:00 -> fetches immediately (Call 9) and skips 18:00
       Object.defineProperty(document, 'hidden', { configurable: true, value: true });
       document.dispatchEvent(new Event('visibilitychange'));
-      vi.setSystemTime(Date.UTC(2026, 10, 21, 16, 47, 0));
+      vi.setSystemTime(Date.UTC(2026, 10, 21, 17, 47, 0));
       Object.defineProperty(document, 'hidden', { configurable: true, value: false });
       document.dispatchEvent(new Event('visibilitychange'));
       await vi.advanceTimersByTimeAsync(25);
-      expect(countAlertCalls()).toBe(8);
-
-      // Crossing 17:00:00 skips because resume fetch occurred at 16:47:00 (within 15m of 17:00), then fires at 18:00:00 (Call 9)
-      await vi.advanceTimersByTimeAsync(13 * 60 * 1000); // 17:00:00
-      expect(countAlertCalls()).toBe(8);
-      await vi.advanceTimersByTimeAsync(60 * 60 * 1000); // 18:00:00
       expect(countAlertCalls()).toBe(9);
+
+      // Crossing 18:00:00 skips because resume fetch occurred at 17:47:00 (within 15m of 18:00), then fires at 19:00:00 (Call 10)
+      await vi.advanceTimersByTimeAsync(13 * 60 * 1000); // 18:00:00
+      expect(countAlertCalls()).toBe(9);
+      await vi.advanceTimersByTimeAsync(60 * 60 * 1000); // 19:00:00
+      expect(countAlertCalls()).toBe(10);
     } finally {
       Object.defineProperty(document, 'hidden', { configurable: true, value: false });
       app?.destroy();
