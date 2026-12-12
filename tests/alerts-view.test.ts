@@ -1100,7 +1100,16 @@ describe('TransitTrackerApp Service Alerts Integration', () => {
       await vi.advanceTimersByTimeAsync(60 * 1000); // 16:00:37
       expect(countAlertCalls()).toBe(8);
 
-      // Sleep across 17:00 and wake on visibility resume at 17:47:00 -> fetches immediately (Call 9) and skips 18:00
+      // Negative control: hiding and waking at 16:30:00 (before the 17:00:00 boundary) stays fresh -> no fetch on resume
+      Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+      vi.setSystemTime(Date.UTC(2026, 10, 21, 16, 30, 0));
+      Object.defineProperty(document, 'hidden', { configurable: true, value: false });
+      document.dispatchEvent(new Event('visibilitychange'));
+      await vi.advanceTimersByTimeAsync(25);
+      expect(countAlertCalls()).toBe(8);
+
+      // Sleep past 17:00:00 (the 16:00:37 fetch's nextSyncAt boundary, so data is now stale) and wake at 17:47:00 -> fetches immediately (Call 9) and skips 18:00
       Object.defineProperty(document, 'hidden', { configurable: true, value: true });
       document.dispatchEvent(new Event('visibilitychange'));
       vi.setSystemTime(Date.UTC(2026, 10, 21, 17, 47, 0));
