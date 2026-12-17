@@ -202,6 +202,9 @@ export class SettingsModal {
       if (e.target === overlay) this.close();
     };
 
+    this.setRefreshIntervalSelection(this.selectedRefreshSeconds);
+    this.setDeparturesLimitSelection(this.selectedDeparturesLimit);
+
     return overlay;
   }
 }

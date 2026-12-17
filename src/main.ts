@@ -156,9 +156,10 @@ export class TransitTrackerApp {
 
     this.pollScheduler = new PollScheduler({
       intervalMs: this.getSyncIntervalMs(),
-      // A reconnect bypasses short-lived caches so riders leaving a tunnel get fresh data
+      // Reconnect and scheduled interval ticks bypass the 25s cache so riders leaving a tunnel
+      // or using the 30s interval on a slow connection never silently skip a refresh cycle.
       onPoll: (reason) => {
-        const bypassCache = reason === 'reconnect';
+        const bypassCache = reason === 'reconnect' || reason === 'interval';
         this.fetchVisibleArrivals(bypassCache);
         if (reason === 'start') {
           void this.fetchAlerts(false);
@@ -602,7 +603,8 @@ export class TransitTrackerApp {
           },
           initialFilter,
           this.cardObserver,
-          initialVisible
+          initialVisible,
+          this.settings.departuresPerPlatform
         );
 
         this.cardComponents.set(station.id, cardComp);
@@ -835,26 +837,9 @@ export class TransitTrackerApp {
     }
 
     if (limitChanged) {
-      if (newSettings.departuresPerPlatform < previousLimit) {
-        const limit = newSettings.departuresPerPlatform;
-        this.arrivalsData.forEach((data, stationId) => {
-          const trimmed: StationArrivals = {
-            ...data,
-            direction1: {
-              ...data.direction1,
-              arrivals: data.direction1.arrivals.slice(0, limit),
-            },
-            direction2: {
-              ...data.direction2,
-              arrivals: data.direction2.arrivals.slice(0, limit),
-            },
-          };
-          this.arrivalsData.set(stationId, trimmed);
-          this.cardComponents.get(stationId)?.updateArrivals(trimmed);
-        });
-      } else if (this.viewMode !== 'alerts') {
-        this.fetchVisibleArrivals();
-      }
+      this.cardComponents.forEach((card) => {
+        card.setDeparturesLimit(newSettings.departuresPerPlatform);
+      });
     }
   }
 
@@ -1012,13 +997,7 @@ export class TransitTrackerApp {
         async (station) => {
           try {
             const filter = this.cardComponents.get(station.id)?.getDirectionFilter() ?? 'both';
-            const result = await fetchArrivalsForStation(
-              station,
-              isManual,
-              currentSignal,
-              filter,
-              this.settings.departuresPerPlatform
-            );
+            const result = await fetchArrivalsForStation(station, isManual, currentSignal, filter);
             // If a newer fetch was initiated while this one was running, discard old response
             if (!isCurrent()) return;
 
@@ -1079,13 +1058,7 @@ export class TransitTrackerApp {
     this.inFlightStationFetches.add(fetchKey);
 
     try {
-      const result = await fetchArrivalsForStation(
-        station,
-        false,
-        undefined,
-        filter,
-        this.settings.departuresPerPlatform
-      );
+      const result = await fetchArrivalsForStation(station, false, undefined, filter);
       const data = this.mergeStationArrivals(station, filter, result);
 
       const card = this.cardComponents.get(station.id);

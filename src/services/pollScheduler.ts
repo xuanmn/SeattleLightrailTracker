@@ -21,8 +21,11 @@ interface PollSchedulerOptions {
 export class PollScheduler {
   private timer?: number;
   private started = false;
+  private intervalMs: number;
 
-  constructor(private readonly options: PollSchedulerOptions) {}
+  constructor(private readonly options: PollSchedulerOptions) {
+    this.intervalMs = options.intervalMs;
+  }
 
   public start(): void {
     if (this.started) return;
@@ -43,12 +46,12 @@ export class PollScheduler {
   }
 
   public setIntervalMs(intervalMs: number): void {
-    if (this.options.intervalMs === intervalMs) return;
-    this.options.intervalMs = intervalMs;
+    if (!Number.isFinite(intervalMs) || intervalMs <= 0 || this.intervalMs === intervalMs) return;
+    this.intervalMs = intervalMs;
     if (this.started && this.timer !== undefined) {
       this.pause();
       if (this.canPoll()) {
-        this.timer = window.setInterval(() => this.options.onPoll('interval'), this.options.intervalMs);
+        this.timer = window.setInterval(() => this.options.onPoll('interval'), this.intervalMs);
       }
     }
   }
@@ -63,7 +66,7 @@ export class PollScheduler {
     if (!this.canPoll()) return;
 
     this.options.onPoll(reason);
-    this.timer = window.setInterval(() => this.options.onPoll('interval'), this.options.intervalMs);
+    this.timer = window.setInterval(() => this.options.onPoll('interval'), this.intervalMs);
   }
 
   private pause(): void {

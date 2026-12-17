@@ -883,43 +883,220 @@ describe('Mobile Performance Optimizations', () => {
       expect(mobileBodyBlock).toMatch(/background-size:\s*100%\s+100svh/);
       expect(mobileBodyBlock).toMatch(/background-color:\s*var\(--bg-app\)/);
     });
+  });
 
-    it('lets SettingsModal select and apply refreshIntervalSeconds and departuresPerPlatform', async () => {
+  describe('Fix 8: Configurable Refresh Interval & Departures Per Platform', () => {
+    it('lets SettingsModal select, cancel without saving, and persist refreshIntervalSeconds and departuresPerPlatform', async () => {
       const { SettingsModal } = await import('../src/components/SettingsModal');
       const { clearStorageCache, getSettings } = await import('../src/services/storage');
+      localStorage.clear();
       clearStorageCache();
 
       const onSettingsSaved = vi.fn();
       const modal = new SettingsModal({ onSettingsSaved });
-      modal.open();
+      try {
+        // Default active classes match aria-pressed even before open()
+        const groups = Array.from(document.querySelectorAll<HTMLElement>('.settings-segmented'));
+        expect(groups.length).toBe(2);
+        const btn60s = Array.from(groups[0].querySelectorAll<HTMLButtonElement>('.settings-segment-btn')).find(
+          (b) => b.textContent === '60s'
+        )!;
+        const btn4 = Array.from(groups[1].querySelectorAll<HTMLButtonElement>('.settings-segment-btn')).find(
+          (b) => b.textContent === '4'
+        )!;
+        expect(btn60s.classList.contains('active')).toBe(true);
+        expect(btn4.classList.contains('active')).toBe(true);
 
-      const groups = Array.from(document.querySelectorAll<HTMLElement>('.settings-segmented'));
-      expect(groups.length).toBe(2);
+        modal.open();
+        const btn30s = Array.from(groups[0].querySelectorAll<HTMLButtonElement>('.settings-segment-btn')).find(
+          (b) => b.textContent === '30s'
+        )!;
+        const btn2 = Array.from(groups[1].querySelectorAll<HTMLButtonElement>('.settings-segment-btn')).find(
+          (b) => b.textContent === '2'
+        )!;
 
-      // Select 30s refresh interval and 2 departures per platform
-      const btn30s = Array.from(groups[0].querySelectorAll<HTMLButtonElement>('.settings-segment-btn')).find(
-        (b) => b.textContent === '30s'
-      )!;
-      const btn2 = Array.from(groups[1].querySelectorAll<HTMLButtonElement>('.settings-segment-btn')).find(
-        (b) => b.textContent === '2'
-      )!;
-      btn30s.click();
-      btn2.click();
+        // Change selections then close WITHOUT saving -> reopen restores persisted defaults
+        btn30s.click();
+        btn2.click();
+        modal.close();
+        expect(onSettingsSaved).not.toHaveBeenCalled();
 
-      expect(btn30s.getAttribute('aria-pressed')).toBe('true');
-      expect(btn2.getAttribute('aria-pressed')).toBe('true');
+        modal.open();
+        expect(btn60s.classList.contains('active')).toBe(true);
+        expect(btn60s.getAttribute('aria-pressed')).toBe('true');
+        expect(btn4.classList.contains('active')).toBe(true);
+        expect(btn4.getAttribute('aria-pressed')).toBe('true');
 
-      document.querySelector<HTMLButtonElement>('.settings-modal-overlay .btn-primary')!.click();
-      expect(onSettingsSaved).toHaveBeenCalledWith({
-        timeFormat24Hour: false,
-        refreshIntervalSeconds: 30,
-        departuresPerPlatform: 2,
+        // Now select and save
+        btn30s.click();
+        btn2.click();
+        expect(btn30s.getAttribute('aria-pressed')).toBe('true');
+        expect(btn2.getAttribute('aria-pressed')).toBe('true');
+
+        document.querySelector<HTMLButtonElement>('.settings-modal-overlay .btn-primary')!.click();
+        expect(onSettingsSaved).toHaveBeenCalledWith({
+          timeFormat24Hour: false,
+          refreshIntervalSeconds: 30,
+          departuresPerPlatform: 2,
+        });
+        expect(getSettings()).toEqual({
+          timeFormat24Hour: false,
+          refreshIntervalSeconds: 30,
+          departuresPerPlatform: 2,
+        });
+      } finally {
+        modal.close();
+        localStorage.clear();
+        clearStorageCache();
+      }
+    });
+
+    it('applies departuresPerPlatform live (including Alerts round-trip, offline 4->2->4, and in-flight fetch races) and updates refresh interval dynamically in TransitTrackerApp', async () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date(Date.UTC(2026, 10, 21, 12, 0, 0)));
+
+      const { clearStorageCache, togglePinnedStation, getPinnedStationIds } = await import('../src/services/storage');
+      const { clearArrivalsCache } = await import('../src/services/oba-api');
+      const { clearAlertsCache, ST_ALERTS_FEED_URL } = await import('../src/services/alerts-api');
+      localStorage.clear();
+      clearStorageCache();
+      clearArrivalsCache();
+      clearAlertsCache();
+
+      // Keep only westlake pinned so we inspect a single deterministic card
+      for (const id of getPinnedStationIds()) {
+        if (id !== 'westlake') togglePinnedStation(id);
+      }
+      document.body.innerHTML = '<div id="app"></div>';
+
+      const makeArrivalsPayload = (now: number, prefix: string) => ({
+        code: 200,
+        data: {
+          entry: {
+            stopId: '40_1121',
+            arrivalsAndDepartures: [1, 2, 3, 4].map((n) => ({
+              tripId: `${prefix}-trip-${n}`,
+              routeId: '40_100479',
+              routeShortName: '1 Line',
+              tripHeadsign: 'Lynnwood City Center',
+              scheduledDepartureTime: now + n * 4 * 60 * 1000,
+              predictedDepartureTime: now + n * 4 * 60 * 1000,
+              predicted: true,
+            })),
+          },
+        },
       });
-      expect(getSettings()).toEqual({
-        timeFormat24Hour: false,
-        refreshIntervalSeconds: 30,
-        departuresPerPlatform: 2,
-      });
+
+      let obaCallCount = 0;
+      const heldObaResolvers: Array<() => void> = [];
+      let holdNextOba = false;
+
+      vi.stubGlobal(
+        'fetch',
+        vi.fn((url: string) => {
+          const urlStr = String(url);
+          if (urlStr === ST_ALERTS_FEED_URL) {
+            return Promise.resolve({
+              ok: true,
+              status: 200,
+              json: async () => ({ header: { timestamp: Math.floor(Date.now() / 1000) }, entity: [] }),
+            });
+          }
+          obaCallCount++;
+          const payload = makeArrivalsPayload(Date.now(), `batch${obaCallCount}`);
+          if (holdNextOba) {
+            return new Promise((resolve) => {
+              heldObaResolvers.push(() =>
+                resolve({ ok: true, status: 200, json: async () => payload })
+              );
+            });
+          }
+          return Promise.resolve({
+            ok: true,
+            status: 200,
+            json: async () => payload,
+          });
+        })
+      );
+
+      let app: InstanceType<(typeof import('../src/main'))['TransitTrackerApp']> | undefined;
+      try {
+        const { TransitTrackerApp } = await import('../src/main');
+        app = new TransitTrackerApp();
+        await vi.advanceTimersByTimeAsync(25);
+
+        const countPlatformRows = () =>
+          Array.from(document.querySelectorAll('#station-westlake .platform-body')).map(
+            (p) => p.querySelectorAll('.departure-row').length
+          );
+
+        // Default limit is 4 per platform
+        expect(countPlatformRows()).toEqual([4, 4]);
+        const callsAfterStart = obaCallCount;
+
+        // Open SettingsModal, switch to 30s refresh & 2 departures, and save
+        const settingsBtn = document.querySelector<HTMLButtonElement>('[aria-label="Settings & Preferences"]')!;
+        settingsBtn.click();
+        await vi.advanceTimersByTimeAsync(25);
+
+        const groups = Array.from(document.querySelectorAll<HTMLElement>('.settings-segmented'));
+        const clickSeg = (groupIdx: number, label: string) => {
+          const btn = Array.from(groups[groupIdx].querySelectorAll<HTMLButtonElement>('.settings-segment-btn')).find(
+            (b) => b.textContent === label
+          )!;
+          btn.click();
+        };
+        clickSeg(0, '30s');
+        clickSeg(1, '2');
+        document.querySelector<HTMLButtonElement>('.settings-modal-overlay .btn-primary')!.click();
+
+        // Card updates immediately to 2 per platform with ZERO network calls
+        expect(countPlatformRows()).toEqual([2, 2]);
+        expect(obaCallCount).toBe(callsAfterStart);
+
+        // Switch to Alerts, raise limit 2 -> 4 while on Alerts, return to My Stations -> immediately shows 4 with zero extra fetch
+        document.querySelector<HTMLButtonElement>('.alerts-tab-btn')!.click();
+        await vi.advanceTimersByTimeAsync(25);
+        settingsBtn.click();
+        await vi.advanceTimersByTimeAsync(25);
+        clickSeg(1, '4');
+        document.querySelector<HTMLButtonElement>('.settings-modal-overlay .btn-primary')!.click();
+
+        const myBtn = Array.from(document.querySelectorAll<HTMLButtonElement>('.view-mode-btn')).find((b) =>
+          b.textContent?.includes('My Stations')
+        )!;
+        myBtn.click();
+        expect(countPlatformRows()).toEqual([4, 4]);
+
+        // Verify 30s refresh interval fires a live poll at +30s (and bypasses 25s cache)
+        // Hold the OBA response so we also test saving limit=2 while a limit=4 poll is in flight
+        const callsBefore30s = obaCallCount;
+        holdNextOba = true;
+        await vi.advanceTimersByTimeAsync(30_000);
+        expect(obaCallCount).toBeGreaterThan(callsBefore30s);
+
+        // While the 30s poll is in flight, decrease departuresPerPlatform 4 -> 2
+        settingsBtn.click();
+        await vi.advanceTimersByTimeAsync(25);
+        clickSeg(1, '2');
+        document.querySelector<HTMLButtonElement>('.settings-modal-overlay .btn-primary')!.click();
+        expect(countPlatformRows()).toEqual([2, 2]);
+
+        // Settle the in-flight poll -> card MUST remain clamped at 2 (no snap-back race to 4)
+        holdNextOba = false;
+        expect(heldObaResolvers.length).toBeGreaterThan(0);
+        heldObaResolvers.splice(0).forEach((resolve) => resolve());
+        await vi.advanceTimersByTimeAsync(25);
+        expect(countPlatformRows()).toEqual([2, 2]);
+      } finally {
+        app?.destroy();
+        vi.useRealTimers();
+        vi.unstubAllGlobals();
+        localStorage.clear();
+        clearStorageCache();
+        clearArrivalsCache();
+        clearAlertsCache();
+      }
     });
   });
 });

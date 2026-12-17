@@ -225,15 +225,14 @@ function getOrStartStopRequest(platform: StationPlatform): InFlightEntry {
 async function fetchArrivalsForStop(
   platform: StationPlatform,
   bypassCache: boolean,
-  signal?: AbortSignal,
-  limit: number = 4
+  signal?: AbortSignal
 ): Promise<TransitArrival[]> {
   if (signal?.aborted) throw createAbortError();
 
   if (!bypassCache) {
     const cached = stopArrivalsCache.get(platform.stopId);
     if (cached && Date.now() - cached.timestamp < CACHE_TTL_MS) {
-      return cached.arrivals.slice(0, limit);
+      return cached.arrivals;
     }
   }
 
@@ -243,8 +242,7 @@ async function fetchArrivalsForStop(
 
   if (!signal) {
     try {
-      const arrivals = await entry.promise;
-      return arrivals.slice(0, limit);
+      return await entry.promise;
     } finally {
       entry.subscribers--;
     }
@@ -257,8 +255,7 @@ async function fetchArrivalsForStop(
   });
 
   try {
-    const arrivals = await Promise.race([entry.promise, abortPromise]);
-    return arrivals.slice(0, limit);
+    return await Promise.race([entry.promise, abortPromise]);
   } finally {
     signal.removeEventListener('abort', onAbort);
     entry.subscribers--;
@@ -277,8 +274,7 @@ export async function fetchArrivalsForStation(
   station: Station,
   bypassCache: boolean = false,
   signal?: AbortSignal,
-  directionFilter: StationDirectionFilter = 'both',
-  limit: number = 4
+  directionFilter: StationDirectionFilter = 'both'
 ): Promise<{
   direction1: { platform: StationPlatform; arrivals: TransitArrival[] };
   direction2: { platform: StationPlatform; arrivals: TransitArrival[] };
@@ -291,7 +287,7 @@ export async function fetchArrivalsForStation(
   }
 
   if (directionFilter === 'dir1') {
-    const arr1 = await fetchArrivalsForStop(p1, bypassCache, signal, limit);
+    const arr1 = await fetchArrivalsForStop(p1, bypassCache, signal);
     return {
       direction1: { platform: p1, arrivals: arr1 },
       direction2: { platform: p2, arrivals: [] },
@@ -299,7 +295,7 @@ export async function fetchArrivalsForStation(
   }
 
   if (directionFilter === 'dir2') {
-    const arr2 = await fetchArrivalsForStop(p2, bypassCache, signal, limit);
+    const arr2 = await fetchArrivalsForStop(p2, bypassCache, signal);
     return {
       direction1: { platform: p1, arrivals: [] },
       direction2: { platform: p2, arrivals: arr2 },
@@ -307,8 +303,8 @@ export async function fetchArrivalsForStation(
   }
 
   const [arr1, arr2] = await Promise.all([
-    fetchArrivalsForStop(p1, bypassCache, signal, limit),
-    fetchArrivalsForStop(p2, bypassCache, signal, limit),
+    fetchArrivalsForStop(p1, bypassCache, signal),
+    fetchArrivalsForStop(p2, bypassCache, signal),
   ]);
 
   return {

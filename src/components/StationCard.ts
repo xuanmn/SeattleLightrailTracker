@@ -1,4 +1,4 @@
-import { Station, StationArrivals, TransitArrival } from '../types/transit';
+import { DeparturesLimit, Station, StationArrivals, TransitArrival } from '../types/transit';
 import { createElement, ICONS } from '../utils/dom';
 import { formatClockTime, formatCountdownBadge } from '../utils/time';
 import { formatSimpleDestination } from '../utils/format';
@@ -37,6 +37,7 @@ export class StationCardComponent {
   private station: Station;
   private isPinned: boolean;
   private is24Hour: boolean;
+  private departuresLimit: DeparturesLimit;
   private callbacks: StationCardCallbacks;
   private starBtn!: HTMLButtonElement;
 
@@ -77,11 +78,13 @@ export class StationCardComponent {
     callbacks: StationCardCallbacks,
     initialDirectionFilter: StationDirectionFilter = 'both',
     sharedObserver?: IntersectionObserver,
-    initialVisible: boolean = true
+    initialVisible: boolean = true,
+    departuresLimit: DeparturesLimit = 4
   ) {
     this.station = station;
     this.isPinned = isPinned;
     this.is24Hour = is24Hour;
+    this.departuresLimit = departuresLimit;
     this.callbacks = callbacks;
     this.directionFilter = initialDirectionFilter;
     this.isVisible = initialVisible;
@@ -116,6 +119,14 @@ export class StationCardComponent {
           clockEl.textContent = clockText;
         }
       }
+    }
+  }
+
+  public setDeparturesLimit(limit: DeparturesLimit) {
+    if (this.departuresLimit === limit) return;
+    this.departuresLimit = limit;
+    if (this.currentArrivals) {
+      this.updateArrivals(this.currentArrivals);
     }
   }
 
@@ -188,8 +199,8 @@ export class StationCardComponent {
     const dir2Unavailable = Boolean(data.dir2Unavailable);
     const dir1Fetched = !dir1Unavailable && data.dir1Fetched !== false;
     const dir2Fetched = !dir2Unavailable && data.dir2Fetched !== false;
-    const dir1Arrivals = data.direction1?.arrivals || [];
-    const dir2Arrivals = data.direction2?.arrivals || [];
+    const dir1Arrivals = (data.direction1?.arrivals || []).slice(0, this.departuresLimit);
+    const dir2Arrivals = (data.direction2?.arrivals || []).slice(0, this.departuresLimit);
 
     const dir1Key = dir1Unavailable
       ? '__unavailable__'
@@ -208,7 +219,7 @@ export class StationCardComponent {
 
     if (sameTrips) {
       // Same trips in same order — patch values in-place without DOM rebuild
-      this.patchArrivalsInPlace(data);
+      this.patchArrivalsInPlace(dir1Arrivals, dir2Arrivals, dir1Fetched, dir2Fetched);
     } else {
       // Trip list changed — full rebuild
       this.currentDir1TripKey = dir1Key;
@@ -253,12 +264,15 @@ export class StationCardComponent {
    * Patch existing DOM elements in-place when the trip list hasn't changed.
    * Updates countdown, clock, status text, and timing data without DOM destruction.
    */
-  private patchArrivalsInPlace(data: StationArrivals) {
-    const dir1Fetched = !data.dir1Unavailable && data.dir1Fetched !== false;
-    const dir2Fetched = !data.dir2Unavailable && data.dir2Fetched !== false;
+  private patchArrivalsInPlace(
+    dir1Arrivals: TransitArrival[],
+    dir2Arrivals: TransitArrival[],
+    dir1Fetched: boolean,
+    dir2Fetched: boolean
+  ) {
     const allArrivals = [
-      ...(dir1Fetched ? (data.direction1?.arrivals || []) : []),
-      ...(dir2Fetched ? (data.direction2?.arrivals || []) : []),
+      ...(dir1Fetched ? dir1Arrivals : []),
+      ...(dir2Fetched ? dir2Arrivals : []),
     ];
 
     const now = Date.now();
