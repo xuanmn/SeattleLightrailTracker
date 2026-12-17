@@ -1,7 +1,11 @@
 import '../styles/modal.css';
 import '../styles/settings.css';
 import { getSettings, updateSettings } from '../services/storage';
-import { AppSettings } from '../types/transit';
+import {
+  AppSettings,
+  DeparturesLimit,
+  RefreshIntervalSeconds,
+} from '../types/transit';
 import { createElement, ICONS, trapModalTabFocus } from '../utils/dom';
 import { lockBodyScroll, unlockBodyScroll } from '../utils/scrollLock';
 import { attachBottomSheetSwipe } from '../utils/bottomSheetGesture';
@@ -13,6 +17,10 @@ interface SettingsModalCallbacks {
 export class SettingsModal {
   private overlay: HTMLElement;
   private timeFormatCheckbox!: HTMLInputElement;
+  private selectedRefreshSeconds: RefreshIntervalSeconds = 60;
+  private selectedDeparturesLimit: DeparturesLimit = 4;
+  private refreshButtons: Map<RefreshIntervalSeconds, HTMLButtonElement> = new Map();
+  private departuresButtons: Map<DeparturesLimit, HTMLButtonElement> = new Map();
   private callbacks: SettingsModalCallbacks;
   private closeBtn!: HTMLButtonElement;
   private returnFocusEl: HTMLElement | null = null;
@@ -38,6 +46,8 @@ export class SettingsModal {
     this.returnFocusEl = active instanceof HTMLElement && active !== document.body ? active : null;
     const current = getSettings();
     this.timeFormatCheckbox.checked = current.timeFormat24Hour;
+    this.setRefreshIntervalSelection(current.refreshIntervalSeconds);
+    this.setDeparturesLimitSelection(current.departuresPerPlatform);
     this.overlay.classList.add('open');
     lockBodyScroll();
     window.addEventListener('keydown', this.handleKeyDown);
@@ -56,9 +66,29 @@ export class SettingsModal {
     if (returnTo?.isConnected) returnTo.focus({ preventScroll: true });
   }
 
+  private setRefreshIntervalSelection(seconds: RefreshIntervalSeconds) {
+    this.selectedRefreshSeconds = seconds;
+    this.refreshButtons.forEach((btn, value) => {
+      const isActive = value === seconds;
+      btn.classList.toggle('active', isActive);
+      btn.setAttribute('aria-pressed', String(isActive));
+    });
+  }
+
+  private setDeparturesLimitSelection(limit: DeparturesLimit) {
+    this.selectedDeparturesLimit = limit;
+    this.departuresButtons.forEach((btn, value) => {
+      const isActive = value === limit;
+      btn.classList.toggle('active', isActive);
+      btn.setAttribute('aria-pressed', String(isActive));
+    });
+  }
+
   private save() {
     const updated = updateSettings({
       timeFormat24Hour: this.timeFormatCheckbox.checked,
+      refreshIntervalSeconds: this.selectedRefreshSeconds,
+      departuresPerPlatform: this.selectedDeparturesLimit,
     });
     this.callbacks.onSettingsSaved(updated);
     this.close();
@@ -110,6 +140,50 @@ export class SettingsModal {
     timeGroup.appendChild(timeLabel);
     timeGroup.appendChild(switchLabel);
     body.appendChild(timeGroup);
+
+    // Live Refresh Interval
+    const refreshRow = createElement('div', 'form-group form-group-row settings-row settings-row-segmented');
+    const refreshLabel = createElement('span', 'form-label form-label-inline', 'Live Refresh Interval');
+    refreshLabel.id = 'label-refresh-interval';
+    const refreshGroup = createElement('div', 'settings-segmented');
+    refreshGroup.setAttribute('role', 'group');
+    refreshGroup.setAttribute('aria-labelledby', 'label-refresh-interval');
+    (
+      [
+        { value: 30, label: '30s' },
+        { value: 60, label: '60s' },
+        { value: 120, label: '2m' },
+      ] as const
+    ).forEach(({ value, label }) => {
+      const btn = createElement('button', 'settings-segment-btn', label) as HTMLButtonElement;
+      btn.type = 'button';
+      btn.setAttribute('aria-pressed', String(value === this.selectedRefreshSeconds));
+      btn.onclick = () => this.setRefreshIntervalSelection(value);
+      this.refreshButtons.set(value, btn);
+      refreshGroup.appendChild(btn);
+    });
+    refreshRow.appendChild(refreshLabel);
+    refreshRow.appendChild(refreshGroup);
+    body.appendChild(refreshRow);
+
+    // Departures Per Platform
+    const departuresRow = createElement('div', 'form-group form-group-row settings-row settings-row-segmented');
+    const departuresLabel = createElement('span', 'form-label form-label-inline', 'Departures Per Platform');
+    departuresLabel.id = 'label-departures-limit';
+    const departuresGroup = createElement('div', 'settings-segmented');
+    departuresGroup.setAttribute('role', 'group');
+    departuresGroup.setAttribute('aria-labelledby', 'label-departures-limit');
+    ([2, 3, 4] as const).forEach((value) => {
+      const btn = createElement('button', 'settings-segment-btn', String(value)) as HTMLButtonElement;
+      btn.type = 'button';
+      btn.setAttribute('aria-pressed', String(value === this.selectedDeparturesLimit));
+      btn.onclick = () => this.setDeparturesLimitSelection(value);
+      this.departuresButtons.set(value, btn);
+      departuresGroup.appendChild(btn);
+    });
+    departuresRow.appendChild(departuresLabel);
+    departuresRow.appendChild(departuresGroup);
+    body.appendChild(departuresRow);
 
     // Footer
     const footer = createElement('div', 'modal-footer');

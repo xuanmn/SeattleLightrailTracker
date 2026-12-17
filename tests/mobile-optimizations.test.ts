@@ -883,5 +883,43 @@ describe('Mobile Performance Optimizations', () => {
       expect(mobileBodyBlock).toMatch(/background-size:\s*100%\s+100svh/);
       expect(mobileBodyBlock).toMatch(/background-color:\s*var\(--bg-app\)/);
     });
+
+    it('lets SettingsModal select and apply refreshIntervalSeconds and departuresPerPlatform', async () => {
+      const { SettingsModal } = await import('../src/components/SettingsModal');
+      const { clearStorageCache, getSettings } = await import('../src/services/storage');
+      clearStorageCache();
+
+      const onSettingsSaved = vi.fn();
+      const modal = new SettingsModal({ onSettingsSaved });
+      modal.open();
+
+      const groups = Array.from(document.querySelectorAll<HTMLElement>('.settings-segmented'));
+      expect(groups.length).toBe(2);
+
+      // Select 30s refresh interval and 2 departures per platform
+      const btn30s = Array.from(groups[0].querySelectorAll<HTMLButtonElement>('.settings-segment-btn')).find(
+        (b) => b.textContent === '30s'
+      )!;
+      const btn2 = Array.from(groups[1].querySelectorAll<HTMLButtonElement>('.settings-segment-btn')).find(
+        (b) => b.textContent === '2'
+      )!;
+      btn30s.click();
+      btn2.click();
+
+      expect(btn30s.getAttribute('aria-pressed')).toBe('true');
+      expect(btn2.getAttribute('aria-pressed')).toBe('true');
+
+      document.querySelector<HTMLButtonElement>('.settings-modal-overlay .btn-primary')!.click();
+      expect(onSettingsSaved).toHaveBeenCalledWith({
+        timeFormat24Hour: false,
+        refreshIntervalSeconds: 30,
+        departuresPerPlatform: 2,
+      });
+      expect(getSettings()).toEqual({
+        timeFormat24Hour: false,
+        refreshIntervalSeconds: 30,
+        departuresPerPlatform: 2,
+      });
+    });
   });
 });

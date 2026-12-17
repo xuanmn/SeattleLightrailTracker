@@ -42,6 +42,17 @@ export class PollScheduler {
     this.pause();
   }
 
+  public setIntervalMs(intervalMs: number): void {
+    if (this.options.intervalMs === intervalMs) return;
+    this.options.intervalMs = intervalMs;
+    if (this.started && this.timer !== undefined) {
+      this.pause();
+      if (this.canPoll()) {
+        this.timer = window.setInterval(() => this.options.onPoll('interval'), this.options.intervalMs);
+      }
+    }
+  }
+
   private canPoll(): boolean {
     return !document.hidden && navigator.onLine !== false;
   }

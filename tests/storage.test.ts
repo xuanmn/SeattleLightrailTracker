@@ -100,4 +100,38 @@ describe('Local Storage & Settings Service', () => {
     expect(restored.length).toBeGreaterThanOrEqual(3);
     expect(restored).toContain('westlake');
   });
+
+  it('persists refreshIntervalSeconds and departuresPerPlatform and normalizes invalid stored values', () => {
+    expect(getSettings()).toEqual({
+      timeFormat24Hour: false,
+      refreshIntervalSeconds: 60,
+      departuresPerPlatform: 4,
+    });
+
+    updateSettings({
+      refreshIntervalSeconds: 30,
+      departuresPerPlatform: 2,
+    });
+    expect(getSettings()).toEqual({
+      timeFormat24Hour: false,
+      refreshIntervalSeconds: 30,
+      departuresPerPlatform: 2,
+    });
+
+    // Legacy or corrupted values in localStorage fall back to safe defaults
+    localStorage.setItem(
+      'seattle_transit_settings',
+      JSON.stringify({
+        timeFormat24Hour: 'yes',
+        refreshIntervalSeconds: 999,
+        departuresPerPlatform: 10,
+      })
+    );
+    clearStorageCache();
+    expect(getSettings()).toEqual({
+      timeFormat24Hour: false,
+      refreshIntervalSeconds: 60,
+      departuresPerPlatform: 4,
+    });
+  });
 });

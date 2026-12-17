@@ -38,7 +38,6 @@ import { createLazySingleton, runWithConcurrency } from './utils/concurrency';
 import { createElement, ICONS } from './utils/dom';
 import { formatClockTime } from './utils/time';
 
-const SYNC_INTERVAL_MS = 60 * 1000; // Fixed 60-second real-time sync cycle
 const MAX_CONCURRENT_STATION_FETCHES = 6; // Each station fetches 2 platforms
 
 const NETWORK_INTERRUPTED_MESSAGE =
@@ -156,7 +155,7 @@ export class TransitTrackerApp {
     this.syncSecondTicker();
 
     this.pollScheduler = new PollScheduler({
-      intervalMs: SYNC_INTERVAL_MS,
+      intervalMs: this.getSyncIntervalMs(),
       // A reconnect bypasses short-lived caches so riders leaving a tunnel get fresh data
       onPoll: (reason) => {
         const bypassCache = reason === 'reconnect';
@@ -647,12 +646,13 @@ export class TransitTrackerApp {
 
     const timestamps = this.dirFetchTimestamps.get(stationId);
     const now = Date.now();
+    const syncIntervalMs = this.getSyncIntervalMs();
     const needDir1 =
       (filter === 'both' || filter === 'dir1') &&
-      (!timestamps?.dir1At || now - timestamps.dir1At > SYNC_INTERVAL_MS);
+      (!timestamps?.dir1At || now - timestamps.dir1At > syncIntervalMs);
     const needDir2 =
       (filter === 'both' || filter === 'dir2') &&
-      (!timestamps?.dir2At || now - timestamps.dir2At > SYNC_INTERVAL_MS);
+      (!timestamps?.dir2At || now - timestamps.dir2At > syncIntervalMs);
 
     if (needDir1 || needDir2) {
       // Immediately prune expired departures on stale unpolled directions so departed trains
@@ -808,8 +808,16 @@ export class TransitTrackerApp {
     this.pickerModal?.refreshPinnedState(stationId);
   }
 
+  private getSyncIntervalMs(): number {
+    return this.settings.refreshIntervalSeconds * 1000;
+  }
+
   private handleSettingsSaved(newSettings: AppSettings) {
     const timeFormatChanged = this.settings.timeFormat24Hour !== newSettings.timeFormat24Hour;
+    const refreshChanged =
+      this.settings.refreshIntervalSeconds !== newSettings.refreshIntervalSeconds;
+    const previousLimit = this.settings.departuresPerPlatform;
+    const limitChanged = previousLimit !== newSettings.departuresPerPlatform;
     this.settings = newSettings;
 
     if (timeFormatChanged) {
@@ -820,6 +828,33 @@ export class TransitTrackerApp {
         this.updateToolbarHeader();
       }
       this.syncAlertsView();
+    }
+
+    if (refreshChanged) {
+      this.pollScheduler.setIntervalMs(this.getSyncIntervalMs());
+    }
+
+    if (limitChanged) {
+      if (newSettings.departuresPerPlatform < previousLimit) {
+        const limit = newSettings.departuresPerPlatform;
+        this.arrivalsData.forEach((data, stationId) => {
+          const trimmed: StationArrivals = {
+            ...data,
+            direction1: {
+              ...data.direction1,
+              arrivals: data.direction1.arrivals.slice(0, limit),
+            },
+            direction2: {
+              ...data.direction2,
+              arrivals: data.direction2.arrivals.slice(0, limit),
+            },
+          };
+          this.arrivalsData.set(stationId, trimmed);
+          this.cardComponents.get(stationId)?.updateArrivals(trimmed);
+        });
+      } else if (this.viewMode !== 'alerts') {
+        this.fetchVisibleArrivals();
+      }
     }
   }
 
@@ -977,7 +1012,13 @@ export class TransitTrackerApp {
         async (station) => {
           try {
             const filter = this.cardComponents.get(station.id)?.getDirectionFilter() ?? 'both';
-            const result = await fetchArrivalsForStation(station, isManual, currentSignal, filter);
+            const result = await fetchArrivalsForStation(
+              station,
+              isManual,
+              currentSignal,
+              filter,
+              this.settings.departuresPerPlatform
+            );
             // If a newer fetch was initiated while this one was running, discard old response
             if (!isCurrent()) return;
 
@@ -1038,7 +1079,13 @@ export class TransitTrackerApp {
     this.inFlightStationFetches.add(fetchKey);
 
     try {
-      const result = await fetchArrivalsForStation(station, false, undefined, filter);
+      const result = await fetchArrivalsForStation(
+        station,
+        false,
+        undefined,
+        filter,
+        this.settings.departuresPerPlatform
+      );
       const data = this.mergeStationArrivals(station, filter, result);
 
       const card = this.cardComponents.get(station.id);

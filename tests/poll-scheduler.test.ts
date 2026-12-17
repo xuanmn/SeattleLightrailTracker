@@ -129,4 +129,22 @@ describe('PollScheduler', () => {
     expect(polls).toEqual(['start']);
     expect(connectivity).toEqual([]);
   });
+
+  it('updates polling cadence dynamically when setIntervalMs is called', () => {
+    const s = createScheduler();
+    s.start();
+    expect(polls).toEqual(['start']);
+
+    s.setIntervalMs(30_000);
+    vi.advanceTimersByTime(29_999);
+    expect(polls).toEqual(['start']);
+    vi.advanceTimersByTime(1);
+    expect(polls).toEqual(['start', 'interval']);
+
+    s.setIntervalMs(120_000);
+    vi.advanceTimersByTime(119_999);
+    expect(polls).toEqual(['start', 'interval']);
+    vi.advanceTimersByTime(1);
+    expect(polls).toEqual(['start', 'interval', 'interval']);
+  });
 });

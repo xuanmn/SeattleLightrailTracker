@@ -14,7 +14,34 @@ const DEFAULT_PINNED_STATIONS: string[] = [
 
 const DEFAULT_SETTINGS: AppSettings = {
   timeFormat24Hour: false,
+  refreshIntervalSeconds: 60,
+  departuresPerPlatform: 4,
 };
+
+function normalizeSettings(raw: unknown): AppSettings {
+  if (typeof raw !== 'object' || raw === null) {
+    return { ...DEFAULT_SETTINGS };
+  }
+  const obj = raw as Record<string, unknown>;
+  return {
+    timeFormat24Hour:
+      typeof obj.timeFormat24Hour === 'boolean'
+        ? obj.timeFormat24Hour
+        : DEFAULT_SETTINGS.timeFormat24Hour,
+    refreshIntervalSeconds:
+      obj.refreshIntervalSeconds === 30 ||
+      obj.refreshIntervalSeconds === 60 ||
+      obj.refreshIntervalSeconds === 120
+        ? obj.refreshIntervalSeconds
+        : DEFAULT_SETTINGS.refreshIntervalSeconds,
+    departuresPerPlatform:
+      obj.departuresPerPlatform === 2 ||
+      obj.departuresPerPlatform === 3 ||
+      obj.departuresPerPlatform === 4
+        ? obj.departuresPerPlatform
+        : DEFAULT_SETTINGS.departuresPerPlatform,
+  };
+}
 
 // ── In-memory caches to avoid repeated localStorage.getItem + JSON.parse ──
 let _pinnedCache: string[] | null = null;
@@ -105,10 +132,7 @@ export function getSettings(): AppSettings {
       return { ...DEFAULT_SETTINGS };
     }
     const parsed = JSON.parse(raw);
-    const result: AppSettings = {
-      ...DEFAULT_SETTINGS,
-      ...parsed,
-    };
+    const result = normalizeSettings(parsed);
     _settingsCache = result;
     return { ...result };
   } catch {
@@ -120,7 +144,7 @@ export function getSettings(): AppSettings {
 export function updateSettings(partial: Partial<AppSettings>): AppSettings {
   try {
     const current = getSettings();
-    const merged: AppSettings = { ...current, ...partial };
+    const merged = normalizeSettings({ ...current, ...partial });
     _settingsCache = { ...merged };
     localStorage.setItem(SETTINGS_KEY, JSON.stringify(merged));
     return merged;

@@ -50,8 +50,13 @@ export interface StationArrivals {
   };
 }
 
+export type RefreshIntervalSeconds = 30 | 60 | 120;
+export type DeparturesLimit = 2 | 3 | 4;
+
 export interface AppSettings {
   timeFormat24Hour: boolean;
+  refreshIntervalSeconds: RefreshIntervalSeconds;
+  departuresPerPlatform: DeparturesLimit;
 }
 
 export type AlertSeverity = 'SEVERE' | 'WARNING' | 'INFO';
