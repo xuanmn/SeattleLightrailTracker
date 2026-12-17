@@ -165,8 +165,13 @@ body {
 
 @media (max-width: 768px), (max-height: 500px) {
   body {
-    /* Prevent mobile WebKit fixed-background root repaint flicker on modal-open */
+    /* Prevent mobile WebKit fixed-background root repaint flicker on modal-open
+       and keep the top radial glow viewport-sized instead of stretching across tall lists */
     background-attachment: scroll;
+    background-color: var(--bg-app);
+    background-repeat: no-repeat;
+    background-size: 100% 100vh;
+    background-size: 100% 100svh;
   }
 }
 

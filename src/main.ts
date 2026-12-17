@@ -118,6 +118,7 @@ export class TransitTrackerApp {
   private alertsLoadSeq: number = 0;
   private hasAlertsChunkErrorBanner: boolean = false;
   private isDestroyed: boolean = false;
+  private activeViewTransition?: { skipTransition?: () => void };
 
   private viewStageEl!: HTMLElement;
   private stationsGridEl!: HTMLElement;
@@ -243,7 +244,10 @@ export class TransitTrackerApp {
     this.syncAlertsUI();
   }
 
-  private performViewTransition(updateFn: () => void): {
+  private performViewTransition(
+    updateFn: () => void,
+    useTransition: boolean = true
+  ): {
     seq: number;
     finished: Promise<void>;
   } {
@@ -252,19 +256,32 @@ export class TransitTrackerApp {
       if (this.isDestroyed) return;
       updateFn();
     };
+    const previousTransition = this.activeViewTransition;
+    this.activeViewTransition = undefined;
+    previousTransition?.skipTransition?.();
+
     const doc = document as Document & {
-      startViewTransition?: (callback: () => void) => { finished?: Promise<unknown> };
+      startViewTransition?: (callback: () => void) => {
+        finished?: Promise<unknown>;
+        skipTransition?: () => void;
+      };
     };
     const prefersReducedMotion =
       typeof window.matchMedia === 'function' &&
       window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-    if (typeof doc.startViewTransition === 'function' && !prefersReducedMotion) {
+    if (useTransition && typeof doc.startViewTransition === 'function' && !prefersReducedMotion) {
       try {
         const transition = doc.startViewTransition(safeUpdate);
+        this.activeViewTransition = transition;
         const finished = Promise.resolve(transition?.finished)
           .then(() => undefined)
-          .catch(() => undefined);
+          .catch(() => undefined)
+          .finally(() => {
+            if (this.activeViewTransition === transition) {
+              this.activeViewTransition = undefined;
+            }
+          });
         return { seq, finished };
       } catch {
         // Fall back to direct DOM update if browser rejects transition initiation
@@ -345,7 +362,7 @@ export class TransitTrackerApp {
         this.updateToolbarHeader();
         this.renderViewModePills();
         this.syncAlertsView();
-      });
+      }, previousMode !== 'all');
 
       const loadAlertsViewPromise = this.alertsView
         ? Promise.resolve(this.alertsView)
@@ -407,6 +424,9 @@ export class TransitTrackerApp {
 
     this.alertsLoadSeq++;
     this.hasAlertsChunkErrorBanner = false;
+    // Skip full-stage View Transitions whenever All Stations is either endpoint
+    // so content-visibility: auto stays effective and tall All Stations lists don't trigger a height-morph twitch
+    const shouldAnimateTransition = previousMode === 'alerts' && nextMode !== 'all';
     this.performViewTransition(() => {
       if (previousMode === 'alerts') {
         this.alertsView?.getElement().classList.add('hidden');
@@ -416,7 +436,7 @@ export class TransitTrackerApp {
       this.renderViewModePills();
       this.renderStationCards();
       this.syncSecondTicker();
-    });
+    }, shouldAnimateTransition);
     this.fetchVisibleArrivals();
   }
 
@@ -440,7 +460,7 @@ export class TransitTrackerApp {
       } else {
         this.renderStationCards();
       }
-    });
+    }, this.viewMode !== 'all');
     if (this.viewMode !== 'alerts') {
       this.fetchVisibleArrivals(true);
     }
@@ -556,14 +576,21 @@ export class TransitTrackerApp {
       }
     }
 
-    // 2. Create new cards for stations not yet rendered, and reorder all into correct position
-    stations.forEach((station) => {
+    // 2. Remove the empty-dashboard-card before indexing live station cards
+    const emptyCard = this.stationsGridEl.querySelector('.empty-dashboard-card');
+    if (emptyCard) emptyCard.remove();
+
+    // 3. Create new cards for stations not yet rendered, and place all in route order without redundant DOM moves
+    stations.forEach((station, index) => {
       let cardComp = this.cardComponents.get(station.id);
 
       if (!cardComp) {
-        // New card
+        // New card — in All Stations view with IntersectionObserver available, assume only the
+        // first 4 above-the-fold cards start visible so switching tabs doesn't storm all 27
+        // stations before IntersectionObserver delivers its initial visibility callback.
         const isPinned = this.pinnedIds.has(station.id);
         const initialFilter = savedDirectionFilters[station.id] || 'both';
+        const initialVisible = this.viewMode !== 'all' || !this.cardObserver || index < 4;
 
         cardComp = new StationCardComponent(
           station,
@@ -575,7 +602,8 @@ export class TransitTrackerApp {
             onBecameVisible: (id) => this.handleStationBecameVisible(id),
           },
           initialFilter,
-          this.cardObserver
+          this.cardObserver,
+          initialVisible
         );
 
         this.cardComponents.set(station.id, cardComp);
@@ -588,13 +616,11 @@ export class TransitTrackerApp {
         }
       }
 
-      // Append in correct order (appendChild moves existing nodes)
-      this.stationsGridEl.appendChild(cardComp.getElement());
+      const cardEl = cardComp.getElement();
+      if (this.stationsGridEl.children[index] !== cardEl) {
+        this.stationsGridEl.insertBefore(cardEl, this.stationsGridEl.children[index] ?? null);
+      }
     });
-
-    // 3. Remove the empty-dashboard-card if it was previously rendered
-    const emptyCard = this.stationsGridEl.querySelector('.empty-dashboard-card');
-    if (emptyCard) emptyCard.remove();
 
     this.syncSecondTicker();
   }
@@ -1159,6 +1185,8 @@ export class TransitTrackerApp {
 
   public destroy() {
     this.isDestroyed = true;
+    this.activeViewTransition?.skipTransition?.();
+    this.activeViewTransition = undefined;
     this.pollScheduler.stop();
     this.stopSecondTicker();
     if (this.toastTimeout) {

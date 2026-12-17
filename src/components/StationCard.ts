@@ -76,13 +76,15 @@ export class StationCardComponent {
     is24Hour: boolean,
     callbacks: StationCardCallbacks,
     initialDirectionFilter: StationDirectionFilter = 'both',
-    sharedObserver?: IntersectionObserver
+    sharedObserver?: IntersectionObserver,
+    initialVisible: boolean = true
   ) {
     this.station = station;
     this.isPinned = isPinned;
     this.is24Hour = is24Hour;
     this.callbacks = callbacks;
     this.directionFilter = initialDirectionFilter;
+    this.isVisible = initialVisible;
     this.element = this.render();
     this.setupIntersectionObserver(sharedObserver);
   }

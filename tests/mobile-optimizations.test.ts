@@ -718,4 +718,170 @@ describe('Mobile Performance Optimizations', () => {
       faq.close();
     });
   });
+
+  describe('Fix 7: Smooth My Stations <-> All Stations Switching', () => {
+    it('skips full-stage startViewTransition whenever All Stations is an endpoint, cancels active transitions, and avoids fetching below-the-fold stations on switch', async () => {
+      const { clearStorageCache } = await import('../src/services/storage');
+      const { clearArrivalsCache } = await import('../src/services/oba-api');
+      const { clearAlertsCache, ST_ALERTS_FEED_URL } = await import('../src/services/alerts-api');
+      const { getStationsByLine } = await import('../src/data/stations');
+
+      clearStorageCache();
+      clearArrivalsCache();
+      clearAlertsCache();
+      document.body.innerHTML = '<div id="app"></div>';
+
+      const fetchedUrls: string[] = [];
+      vi.stubGlobal(
+        'fetch',
+        vi.fn((url: string) => {
+          const urlStr = String(url);
+          fetchedUrls.push(urlStr);
+          if (urlStr === ST_ALERTS_FEED_URL) {
+            return Promise.resolve({
+              ok: true,
+              status: 200,
+              json: async () => ({ header: { timestamp: Math.floor(Date.now() / 1000) }, entity: [] }),
+            });
+          }
+          return Promise.resolve({
+            ok: true,
+            status: 200,
+            json: async () => ({
+              code: 200,
+              data: { entry: { stopId: '40_1121', arrivalsAndDepartures: [] } },
+            }),
+          });
+        })
+      );
+
+      const skipTransitionSpies: ReturnType<typeof vi.fn>[] = [];
+      let resolveLastTransition: (() => void) | undefined;
+      const startViewTransitionSpy = vi.fn((cb: () => void) => {
+        cb();
+        const skipTransition = vi.fn();
+        skipTransitionSpies.push(skipTransition);
+        const finished = new Promise<void>((resolve) => {
+          resolveLastTransition = resolve;
+        });
+        return { finished, skipTransition };
+      });
+      const docWithTransition = document as Omit<Document, 'startViewTransition'> & {
+        startViewTransition?: (cb: () => void) => {
+          finished: Promise<void>;
+          skipTransition: () => void;
+        };
+      };
+      const originalStartViewTransition = docWithTransition.startViewTransition;
+      docWithTransition.startViewTransition = startViewTransitionSpy;
+
+      let app: InstanceType<(typeof import('../src/main'))['TransitTrackerApp']> | undefined;
+      try {
+        const { TransitTrackerApp } = await import('../src/main');
+        app = new TransitTrackerApp();
+        await new Promise((r) => setTimeout(r, 0));
+
+        const viewButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('.view-mode-btn'));
+        const myBtn = viewButtons.find((b) => b.textContent?.includes('My Stations'))!;
+        const allBtn = viewButtons.find((b) => b.textContent?.includes('All Stations'))!;
+        const alertsBtn = viewButtons.find((b) => b.textContent?.includes('Alerts'))!;
+        const lineBtns = Array.from(document.querySelectorAll<HTMLButtonElement>('.app-header .line-btn'));
+
+        // Capture a surviving pinned card element (westlake is in DEFAULT_PINNED_STATIONS)
+        const westlakeBefore = document.getElementById('station-westlake');
+        expect(westlakeBefore).not.toBeNull();
+
+        fetchedUrls.length = 0;
+        startViewTransitionSpy.mockClear();
+
+        // My Stations -> All Stations skips startViewTransition
+        allBtn.click();
+        expect(startViewTransitionSpy).not.toHaveBeenCalled();
+        await new Promise((r) => setTimeout(r, 0));
+
+        const line1Stations = getStationsByLine('line-1');
+        const gridCards = Array.from(document.querySelectorAll<HTMLElement>('.stations-grid > .station-card'));
+        expect(gridCards.length).toBe(line1Stations.length);
+
+        // Surviving pinned card node is reused in-place at its exact North -> South route index
+        const westlakeRouteIdx = line1Stations.findIndex((s) => s.id === 'westlake');
+        expect(gridCards[westlakeRouteIdx]).toBe(westlakeBefore);
+
+        // Off-screen stations below the first 4 (e.g., terminus at the end of Line 1) are NOT fetched on switch
+        const lastLine1Station = line1Stations[line1Stations.length - 1];
+        const lastStopId =
+          lastLine1Station.platforms.northbound?.stopId ?? lastLine1Station.platforms.southbound?.stopId ?? '';
+        expect(fetchedUrls.some((u) => u.includes(encodeURIComponent(lastStopId)) || u.includes(lastStopId))).toBe(false);
+
+        // First above-the-fold station IS fetched immediately on switch
+        const firstStopId = line1Stations[0].platforms.northbound?.stopId ?? '';
+        expect(fetchedUrls.some((u) => u.includes(firstStopId))).toBe(true);
+
+        // Line switch while in All Stations skips startViewTransition
+        lineBtns[1].click();
+        expect(startViewTransitionSpy).not.toHaveBeenCalled();
+
+        // All Stations -> Alerts skips startViewTransition
+        alertsBtn.click();
+        expect(startViewTransitionSpy).not.toHaveBeenCalled();
+
+        // Alerts -> All Stations skips startViewTransition
+        allBtn.click();
+        expect(startViewTransitionSpy).not.toHaveBeenCalled();
+
+        // All Stations -> My Stations skips startViewTransition
+        myBtn.click();
+        expect(startViewTransitionSpy).not.toHaveBeenCalled();
+
+        // Line switch while in My Stations DOES use startViewTransition
+        lineBtns[0].click();
+        expect(startViewTransitionSpy).toHaveBeenCalledTimes(1);
+        resolveLastTransition?.();
+
+        // My Stations -> Alerts DOES use startViewTransition
+        alertsBtn.click();
+        expect(startViewTransitionSpy).toHaveBeenCalledTimes(2);
+        const alertsTransitionSkip = skipTransitionSpies[skipTransitionSpies.length - 1];
+
+        // Rapidly switching Alerts -> All Stations mid-transition cancels the active transition without starting a new one
+        allBtn.click();
+        expect(alertsTransitionSkip).toHaveBeenCalledTimes(1);
+        expect(startViewTransitionSpy).toHaveBeenCalledTimes(2);
+
+        // Empty My Stations -> All Stations removes .empty-dashboard-card before indexing
+        myBtn.click();
+        // Unpin every station on Line 1 to trigger empty dashboard state
+        for (const starBtn of Array.from(document.querySelectorAll<HTMLButtonElement>('.star-btn.pinned'))) {
+          starBtn.click();
+        }
+        expect(document.querySelector('.empty-dashboard-card')).not.toBeNull();
+
+        allBtn.click();
+        expect(document.querySelector('.empty-dashboard-card')).toBeNull();
+        const firstCardAfterEmpty = document.querySelector<HTMLElement>('.stations-grid > .station-card');
+        expect(firstCardAfterEmpty?.id).toBe(`station-${line1Stations[0].id}`);
+      } finally {
+        app?.destroy();
+        vi.unstubAllGlobals();
+        clearStorageCache();
+        clearArrivalsCache();
+        clearAlertsCache();
+        if (originalStartViewTransition === undefined) {
+          delete docWithTransition.startViewTransition;
+        } else {
+          docWithTransition.startViewTransition = originalStartViewTransition;
+        }
+      }
+    });
+
+    it('clamps mobile body radial gradient height in theme.css so background does not stretch across All Stations', () => {
+      const themeCss = readFileSync(process.cwd() + '/src/styles/theme.css', 'utf-8');
+      const mobileBodyBlock =
+        themeCss.match(/@media\s*\(max-width:\s*768px\)\s*,\s*\(max-height:\s*500px\)\s*\{[\s\S]*?\n\}/)?.[0] ?? '';
+      expect(mobileBodyBlock).toMatch(/\bbody\s*\{/);
+      expect(mobileBodyBlock).toMatch(/background-repeat:\s*no-repeat/);
+      expect(mobileBodyBlock).toMatch(/background-size:\s*100%\s+100svh/);
+      expect(mobileBodyBlock).toMatch(/background-color:\s*var\(--bg-app\)/);
+    });
+  });
 });
