@@ -157,7 +157,6 @@ export class SettingsModal {
     ).forEach(({ value, label }) => {
       const btn = createElement('button', 'settings-segment-btn', label) as HTMLButtonElement;
       btn.type = 'button';
-      btn.setAttribute('aria-pressed', String(value === this.selectedRefreshSeconds));
       btn.onclick = () => this.setRefreshIntervalSelection(value);
       this.refreshButtons.set(value, btn);
       refreshGroup.appendChild(btn);
@@ -176,7 +175,6 @@ export class SettingsModal {
     ([2, 3, 4] as const).forEach((value) => {
       const btn = createElement('button', 'settings-segment-btn', String(value)) as HTMLButtonElement;
       btn.type = 'button';
-      btn.setAttribute('aria-pressed', String(value === this.selectedDeparturesLimit));
       btn.onclick = () => this.setDeparturesLimitSelection(value);
       this.departuresButtons.set(value, btn);
       departuresGroup.appendChild(btn);

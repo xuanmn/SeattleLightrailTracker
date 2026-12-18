@@ -946,9 +946,54 @@ describe('Mobile Performance Optimizations', () => {
         });
       } finally {
         modal.close();
+        document.querySelector('.settings-modal-overlay')?.remove();
         localStorage.clear();
         clearStorageCache();
       }
+    });
+
+    it('matches skeleton row count to departuresLimit and ignores unrendered arrivals in approach track', () => {
+      const station = STATIONS[0];
+      const card = new StationCardComponent(station, false, false, { onTogglePin: () => {} }, 'both', undefined, true, 2);
+      expect(card.getElement().querySelectorAll('.platform-body')[0].querySelectorAll('.skeleton-row').length).toBe(2);
+
+      const now = Date.now();
+      const makeArrival = (id: string, offsetMs: number) => ({
+        tripId: id,
+        routeName: '1 Line',
+        destination: 'Lynnwood City Center',
+        direction: 'Northbound' as const,
+        scheduledDepartureTime: now + offsetMs,
+        predictedDepartureTime: now + offsetMs,
+        isRealtime: true,
+        delaySeconds: 0,
+        statusText: 'On Time',
+        statusType: 'ontime' as const,
+      });
+
+      // Arrivals #1 and #2 are already departed (-30s, -26s, excluded by -25s cutoff); #3 is 60s away (unrendered at limit=2)
+      card.updateArrivals({
+        station,
+        lastUpdated: now,
+        direction1: {
+          platform: station.platforms.northbound!,
+          arrivals: [
+            makeArrival('t1', -30_000),
+            makeArrival('t2', -26_000),
+            makeArrival('t3', 60_000),
+          ],
+        },
+        direction2: {
+          platform: station.platforms.southbound!,
+          arrivals: [],
+        },
+      });
+      const wrap = card.getElement().querySelector('.station-approach-track-wrap')!;
+      expect(wrap.classList.contains('active')).toBe(false);
+
+      // Raising limit to 3 reveals #3 and activates the approach track
+      card.setDeparturesLimit(3);
+      expect(wrap.classList.contains('active')).toBe(true);
     });
 
     it('applies departuresPerPlatform live (including Alerts round-trip, offline 4->2->4, and in-flight fetch races) and updates refresh interval dynamically in TransitTrackerApp', async () => {
@@ -1019,6 +1064,12 @@ describe('Mobile Performance Optimizations', () => {
         })
       );
 
+      const originalOnLineDesc = Object.getOwnPropertyDescriptor(navigator, 'onLine');
+      const setOnline = (online: boolean) => {
+        Object.defineProperty(navigator, 'onLine', { configurable: true, value: online });
+        window.dispatchEvent(new Event(online ? 'online' : 'offline'));
+      };
+
       let app: InstanceType<(typeof import('../src/main'))['TransitTrackerApp']> | undefined;
       try {
         const { TransitTrackerApp } = await import('../src/main');
@@ -1054,7 +1105,7 @@ describe('Mobile Performance Optimizations', () => {
         expect(countPlatformRows()).toEqual([2, 2]);
         expect(obaCallCount).toBe(callsAfterStart);
 
-        // Switch to Alerts, raise limit 2 -> 4 while on Alerts, return to My Stations -> immediately shows 4 with zero extra fetch
+        // Switch to Alerts, raise limit 2 -> 4 while on Alerts, return to My Stations -> immediately shows 4 with ZERO extra fetch
         document.querySelector<HTMLButtonElement>('.alerts-tab-btn')!.click();
         await vi.advanceTimersByTimeAsync(25);
         settingsBtn.click();
@@ -1067,13 +1118,40 @@ describe('Mobile Performance Optimizations', () => {
         )!;
         myBtn.click();
         expect(countPlatformRows()).toEqual([4, 4]);
+        expect(obaCallCount).toBe(callsAfterStart);
 
-        // Verify 30s refresh interval fires a live poll at +30s (and bypasses 25s cache)
-        // Hold the OBA response so we also test saving limit=2 while a limit=4 poll is in flight
-        const callsBefore30s = obaCallCount;
+        // Offline 4 -> 2 -> 4 updates immediately with ZERO network fetches
+        setOnline(false);
+        const callsWhileOffline = obaCallCount;
+        settingsBtn.click();
+        await vi.advanceTimersByTimeAsync(25);
+        clickSeg(1, '2');
+        document.querySelector<HTMLButtonElement>('.settings-modal-overlay .btn-primary')!.click();
+        expect(countPlatformRows()).toEqual([2, 2]);
+        expect(obaCallCount).toBe(callsWhileOffline);
+
+        settingsBtn.click();
+        await vi.advanceTimersByTimeAsync(25);
+        clickSeg(1, '4');
+        document.querySelector<HTMLButtonElement>('.settings-modal-overlay .btn-primary')!.click();
+        expect(countPlatformRows()).toEqual([4, 4]);
+        expect(obaCallCount).toBe(callsWhileOffline);
+
+        // Reconnect with a slow (5.5s, < 6s timeout) OBA response so cache age is only ~24.5s (< 25s TTL)
+        // at the next 30s tick — genuinely proving bypassCache=true on interval ticks!
         holdNextOba = true;
-        await vi.advanceTimersByTimeAsync(30_000);
-        expect(obaCallCount).toBeGreaterThan(callsBefore30s);
+        setOnline(true);
+        await vi.advanceTimersByTimeAsync(5_500);
+        holdNextOba = false;
+        expect(heldObaResolvers.length).toBeGreaterThan(0);
+        heldObaResolvers.splice(0).forEach((resolve) => resolve());
+        await vi.advanceTimersByTimeAsync(25);
+        const callsAfterReconnect = obaCallCount;
+
+        // Advance remaining 24.5s to hit the 30s tick while cache is still < 25s old; hold response to test in-flight race too
+        holdNextOba = true;
+        await vi.advanceTimersByTimeAsync(24_500);
+        expect(obaCallCount).toBeGreaterThan(callsAfterReconnect);
 
         // While the 30s poll is in flight, decrease departuresPerPlatform 4 -> 2
         settingsBtn.click();
@@ -1088,8 +1166,22 @@ describe('Mobile Performance Optimizations', () => {
         heldObaResolvers.splice(0).forEach((resolve) => resolve());
         await vi.advanceTimersByTimeAsync(25);
         expect(countPlatformRows()).toEqual([2, 2]);
+
+        // Interval tick with bypassCache=true must NOT clear an active Alerts chunk-load error banner
+        (app as unknown as { hasAlertsChunkErrorBanner: boolean }).hasAlertsChunkErrorBanner = true;
+        const statusBanner = document.querySelector<HTMLElement>('.status-banner')!;
+        statusBanner.textContent = 'Unable to load alerts';
+        statusBanner.classList.remove('hidden');
+        await vi.advanceTimersByTimeAsync(30_000);
+        expect(statusBanner.classList.contains('hidden')).toBe(false);
       } finally {
         app?.destroy();
+        if (originalOnLineDesc) {
+          Object.defineProperty(navigator, 'onLine', originalOnLineDesc);
+        } else {
+          delete (navigator as { onLine?: boolean }).onLine;
+        }
+        document.body.innerHTML = '';
         vi.useRealTimers();
         vi.unstubAllGlobals();
         localStorage.clear();

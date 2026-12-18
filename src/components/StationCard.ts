@@ -160,12 +160,7 @@ export class StationCardComponent {
   }
 
   private renderPlatformSkeleton(container: HTMLElement) {
-    container.innerHTML = `
-      <div class="skeleton-row"></div>
-      <div class="skeleton-row"></div>
-      <div class="skeleton-row"></div>
-      <div class="skeleton-row"></div>
-    `;
+    container.innerHTML = '<div class="skeleton-row"></div>'.repeat(this.departuresLimit);
   }
 
   private setLoading() {
@@ -364,7 +359,8 @@ export class StationCardComponent {
 
     const scanArrivals = (arrivals?: TransitArrival[]) => {
       if (!arrivals) return;
-      for (let i = 0; i < arrivals.length; i++) {
+      const visibleCount = Math.min(arrivals.length, this.departuresLimit);
+      for (let i = 0; i < visibleCount; i++) {
         const arr = arrivals[i];
         const targetTime = arr.predictedDepartureTime || arr.scheduledDepartureTime;
         const diff = targetTime - now;

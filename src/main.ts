@@ -133,7 +133,9 @@ export class TransitTrackerApp {
   private toastTimeout?: number;
   private isFetching: boolean = false;
   private hasPendingFetch: boolean = false;
+  private pendingFetchBypassCache: boolean = false;
   private pendingFetchIsManual: boolean = false;
+  private lastArrivalsPollAt: number | null = null;
   private activeFetchId: number = 0;
   private fetchController?: AbortController;
   private myStationsBtn?: HTMLButtonElement;
@@ -159,8 +161,9 @@ export class TransitTrackerApp {
       // Reconnect and scheduled interval ticks bypass the 25s cache so riders leaving a tunnel
       // or using the 30s interval on a slow connection never silently skip a refresh cycle.
       onPoll: (reason) => {
-        const bypassCache = reason === 'reconnect' || reason === 'interval';
-        this.fetchVisibleArrivals(bypassCache);
+        const isReconnect = reason === 'reconnect';
+        const bypassCache = isReconnect || reason === 'interval';
+        this.fetchVisibleArrivals(bypassCache, isReconnect);
         if (reason === 'start') {
           void this.fetchAlerts(false);
         } else if (reason === 'reconnect') {
@@ -462,7 +465,7 @@ export class TransitTrackerApp {
       }
     }, this.viewMode !== 'all');
     if (this.viewMode !== 'alerts') {
-      this.fetchVisibleArrivals(true);
+      this.fetchVisibleArrivals(true, true);
     }
   }
 
@@ -816,8 +819,8 @@ export class TransitTrackerApp {
 
   private handleSettingsSaved(newSettings: AppSettings) {
     const timeFormatChanged = this.settings.timeFormat24Hour !== newSettings.timeFormat24Hour;
-    const refreshChanged =
-      this.settings.refreshIntervalSeconds !== newSettings.refreshIntervalSeconds;
+    const previousRefreshSeconds = this.settings.refreshIntervalSeconds;
+    const refreshChanged = previousRefreshSeconds !== newSettings.refreshIntervalSeconds;
     const previousLimit = this.settings.departuresPerPlatform;
     const limitChanged = previousLimit !== newSettings.departuresPerPlatform;
     this.settings = newSettings;
@@ -833,7 +836,16 @@ export class TransitTrackerApp {
     }
 
     if (refreshChanged) {
-      this.pollScheduler.setIntervalMs(this.getSyncIntervalMs());
+      const nextIntervalMs = this.getSyncIntervalMs();
+      this.pollScheduler.setIntervalMs(nextIntervalMs);
+      if (
+        newSettings.refreshIntervalSeconds < previousRefreshSeconds &&
+        this.viewMode !== 'alerts' &&
+        (this.lastArrivalsPollAt === null ||
+          Date.now() - this.lastArrivalsPollAt >= nextIntervalMs)
+      ) {
+        this.fetchVisibleArrivals(true, false);
+      }
     }
 
     if (limitChanged) {
@@ -947,17 +959,19 @@ export class TransitTrackerApp {
     }
   }
 
-  private async fetchVisibleArrivals(isManual: boolean = false) {
+  private async fetchVisibleArrivals(bypassCache: boolean = false, isManual: boolean = false) {
     if (this.viewMode === 'alerts') return;
     if (isManual) {
       this.hasAlertsChunkErrorBanner = false;
     }
     if (this.isFetching) {
       this.hasPendingFetch = true;
+      if (bypassCache) this.pendingFetchBypassCache = true;
       if (isManual) this.pendingFetchIsManual = true;
       return;
     }
     this.isFetching = true;
+    this.lastArrivalsPollAt = Date.now();
     const currentFetchId = ++this.activeFetchId;
 
     if (this.fetchController) {
@@ -997,7 +1011,7 @@ export class TransitTrackerApp {
         async (station) => {
           try {
             const filter = this.cardComponents.get(station.id)?.getDirectionFilter() ?? 'both';
-            const result = await fetchArrivalsForStation(station, isManual, currentSignal, filter);
+            const result = await fetchArrivalsForStation(station, bypassCache, currentSignal, filter);
             // If a newer fetch was initiated while this one was running, discard old response
             if (!isCurrent()) return;
 
@@ -1035,9 +1049,11 @@ export class TransitTrackerApp {
       this.isFetching = false;
       if (this.hasPendingFetch) {
         this.hasPendingFetch = false;
+        const nextBypassCache = this.pendingFetchBypassCache;
         const manual = this.pendingFetchIsManual;
+        this.pendingFetchBypassCache = false;
         this.pendingFetchIsManual = false;
-        this.fetchVisibleArrivals(manual);
+        this.fetchVisibleArrivals(nextBypassCache, manual);
       }
     }
   }

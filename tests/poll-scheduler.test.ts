@@ -153,37 +153,42 @@ describe('PollScheduler', () => {
     s.start();
     expect(polls).toEqual(['start']);
 
-    // Invalid intervals are ignored without stopping the active cadence
+    // Invalid intervals are ignored without stopping or altering the active 60s cadence
     s.setIntervalMs(0);
     s.setIntervalMs(-5_000);
     s.setIntervalMs(Number.NaN);
+    s.setIntervalMs(Number.POSITIVE_INFINITY);
+    vi.advanceTimersByTime(59_999);
+    expect(polls).toEqual(['start']);
+    vi.advanceTimersByTime(1);
+    expect(polls).toEqual(['start', 'interval']);
 
     // While hidden, changing interval does not start polling prematurely
     setHidden(true);
     s.setIntervalMs(30_000);
     vi.advanceTimersByTime(90_000);
-    expect(polls).toEqual(['start']);
+    expect(polls).toEqual(['start', 'interval']);
 
     // On resume, polls immediately and uses the updated 30s interval
     setHidden(false);
-    expect(polls).toEqual(['start', 'resume']);
+    expect(polls).toEqual(['start', 'interval', 'resume']);
     vi.advanceTimersByTime(29_999);
-    expect(polls).toEqual(['start', 'resume']);
+    expect(polls).toEqual(['start', 'interval', 'resume']);
     vi.advanceTimersByTime(1);
-    expect(polls).toEqual(['start', 'resume', 'interval']);
+    expect(polls).toEqual(['start', 'interval', 'resume', 'interval']);
 
     // While offline, changing interval does not start polling prematurely
     setOnline(false);
     s.setIntervalMs(120_000);
     vi.advanceTimersByTime(180_000);
-    expect(polls).toEqual(['start', 'resume', 'interval']);
+    expect(polls).toEqual(['start', 'interval', 'resume', 'interval']);
 
     // On reconnect, polls immediately and uses the updated 120s interval
     setOnline(true);
-    expect(polls).toEqual(['start', 'resume', 'interval', 'reconnect']);
+    expect(polls).toEqual(['start', 'interval', 'resume', 'interval', 'reconnect']);
     vi.advanceTimersByTime(119_999);
-    expect(polls).toEqual(['start', 'resume', 'interval', 'reconnect']);
+    expect(polls).toEqual(['start', 'interval', 'resume', 'interval', 'reconnect']);
     vi.advanceTimersByTime(1);
-    expect(polls).toEqual(['start', 'resume', 'interval', 'reconnect', 'interval']);
+    expect(polls).toEqual(['start', 'interval', 'resume', 'interval', 'reconnect', 'interval']);
   });
 });
