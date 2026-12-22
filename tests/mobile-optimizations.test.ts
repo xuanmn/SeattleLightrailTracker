@@ -955,45 +955,59 @@ describe('Mobile Performance Optimizations', () => {
     it('matches skeleton row count to departuresLimit and ignores unrendered arrivals in approach track', () => {
       const station = STATIONS[0];
       const card = new StationCardComponent(station, false, false, { onTogglePin: () => {} }, 'both', undefined, true, 2);
-      expect(card.getElement().querySelectorAll('.platform-body')[0].querySelectorAll('.skeleton-row').length).toBe(2);
+      try {
+        expect(card.getElement().querySelectorAll('.platform-body')[0].querySelectorAll('.skeleton-row').length).toBe(2);
 
-      const now = Date.now();
-      const makeArrival = (id: string, offsetMs: number) => ({
-        tripId: id,
-        routeName: '1 Line',
-        destination: 'Lynnwood City Center',
-        direction: 'Northbound' as const,
-        scheduledDepartureTime: now + offsetMs,
-        predictedDepartureTime: now + offsetMs,
-        isRealtime: true,
-        delaySeconds: 0,
-        statusText: 'On Time',
-        statusType: 'ontime' as const,
-      });
+        // Changing limit while still loading updates skeleton row counts immediately
+        card.setDeparturesLimit(3);
+        expect(card.getElement().querySelectorAll('.platform-body')[0].querySelectorAll('.skeleton-row').length).toBe(3);
+        card.setDeparturesLimit(2);
+        expect(card.getElement().querySelectorAll('.platform-body')[1].querySelectorAll('.skeleton-row').length).toBe(2);
 
-      // Arrivals #1 and #2 are already departed (-30s, -26s, excluded by -25s cutoff); #3 is 60s away (unrendered at limit=2)
-      card.updateArrivals({
-        station,
-        lastUpdated: now,
-        direction1: {
-          platform: station.platforms.northbound!,
-          arrivals: [
-            makeArrival('t1', -30_000),
-            makeArrival('t2', -26_000),
-            makeArrival('t3', 60_000),
-          ],
-        },
-        direction2: {
-          platform: station.platforms.southbound!,
-          arrivals: [],
-        },
-      });
-      const wrap = card.getElement().querySelector('.station-approach-track-wrap')!;
-      expect(wrap.classList.contains('active')).toBe(false);
+        const now = Date.now();
+        const makeArrival = (id: string, offsetMs: number) => ({
+          tripId: id,
+          routeName: '1 Line',
+          destination: 'Lynnwood City Center',
+          direction: 'Northbound' as const,
+          scheduledDepartureTime: now + offsetMs,
+          predictedDepartureTime: now + offsetMs,
+          isRealtime: true,
+          delaySeconds: 0,
+          statusText: 'On Time',
+          statusType: 'ontime' as const,
+        });
 
-      // Raising limit to 3 reveals #3 and activates the approach track
-      card.setDeparturesLimit(3);
-      expect(wrap.classList.contains('active')).toBe(true);
+        // Partially loaded card: dir1 loaded, dir2 still unfetched skeleton -> changing limit updates dir2 skeletons too
+        card.updateArrivals({
+          station,
+          lastUpdated: now,
+          dir1Fetched: true,
+          dir2Fetched: false,
+          direction1: {
+            platform: station.platforms.northbound!,
+            arrivals: [
+              makeArrival('t1', -30_000),
+              makeArrival('t2', -26_000),
+              makeArrival('t3', 60_000),
+            ],
+          },
+          direction2: {
+            platform: station.platforms.southbound!,
+            arrivals: [],
+          },
+        });
+        const wrap = card.getElement().querySelector('.station-approach-track-wrap')!;
+        expect(wrap.classList.contains('active')).toBe(false);
+        expect(card.getElement().querySelectorAll('.platform-body')[1].querySelectorAll('.skeleton-row').length).toBe(2);
+
+        // Raising limit to 3 reveals #3 (activating approach track) AND updates dir2 skeletons to 3
+        card.setDeparturesLimit(3);
+        expect(wrap.classList.contains('active')).toBe(true);
+        expect(card.getElement().querySelectorAll('.platform-body')[1].querySelectorAll('.skeleton-row').length).toBe(3);
+      } finally {
+        card.destroy();
+      }
     });
 
     it('applies departuresPerPlatform live (including Alerts round-trip, offline 4->2->4, and in-flight fetch races) and updates refresh interval dynamically in TransitTrackerApp', async () => {
@@ -1167,13 +1181,46 @@ describe('Mobile Performance Optimizations', () => {
         await vi.advanceTimersByTimeAsync(25);
         expect(countPlatformRows()).toEqual([2, 2]);
 
-        // Interval tick with bypassCache=true must NOT clear an active Alerts chunk-load error banner
+        // Interval tick with bypassCache=true must fire AND NOT clear/overwrite an active Alerts chunk-load error banner
         (app as unknown as { hasAlertsChunkErrorBanner: boolean }).hasAlertsChunkErrorBanner = true;
         const statusBanner = document.querySelector<HTMLElement>('.status-banner')!;
         statusBanner.textContent = 'Unable to load alerts';
         statusBanner.classList.remove('hidden');
+        const callsBeforeBannerCheck = obaCallCount;
         await vi.advanceTimersByTimeAsync(30_000);
+        expect(obaCallCount).toBeGreaterThan(callsBeforeBannerCheck);
         expect(statusBanner.classList.contains('hidden')).toBe(false);
+        expect(statusBanner.textContent).toBe('Unable to load alerts');
+
+        // Raising interval to 2m, then lowering back to 30s after 40s:
+        // - While offline: must NOT trigger an immediate fetch
+        settingsBtn.click();
+        await vi.advanceTimersByTimeAsync(25);
+        clickSeg(0, '2m');
+        document.querySelector<HTMLButtonElement>('.settings-modal-overlay .btn-primary')!.click();
+        setOnline(false);
+        await vi.advanceTimersByTimeAsync(40_000);
+        const callsBeforeOfflineLower = obaCallCount;
+        settingsBtn.click();
+        await vi.advanceTimersByTimeAsync(25);
+        clickSeg(0, '30s');
+        document.querySelector<HTMLButtonElement>('.settings-modal-overlay .btn-primary')!.click();
+        expect(obaCallCount).toBe(callsBeforeOfflineLower);
+
+        // Reconnect and repeat 2m -> 30s after 40s while online & visible -> triggers immediate refresh
+        setOnline(true);
+        await vi.advanceTimersByTimeAsync(25);
+        settingsBtn.click();
+        await vi.advanceTimersByTimeAsync(25);
+        clickSeg(0, '2m');
+        document.querySelector<HTMLButtonElement>('.settings-modal-overlay .btn-primary')!.click();
+        await vi.advanceTimersByTimeAsync(40_000);
+        const callsBeforeOnlineLower = obaCallCount;
+        settingsBtn.click();
+        await vi.advanceTimersByTimeAsync(25);
+        clickSeg(0, '30s');
+        document.querySelector<HTMLButtonElement>('.settings-modal-overlay .btn-primary')!.click();
+        expect(obaCallCount).toBeGreaterThan(callsBeforeOnlineLower);
       } finally {
         app?.destroy();
         if (originalOnLineDesc) {

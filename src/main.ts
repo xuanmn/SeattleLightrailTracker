@@ -841,6 +841,9 @@ export class TransitTrackerApp {
       if (
         newSettings.refreshIntervalSeconds < previousRefreshSeconds &&
         this.viewMode !== 'alerts' &&
+        navigator.onLine !== false &&
+        !document.hidden &&
+        !this.isFetching &&
         (this.lastArrivalsPollAt === null ||
           Date.now() - this.lastArrivalsPollAt >= nextIntervalMs)
       ) {
@@ -971,7 +974,6 @@ export class TransitTrackerApp {
       return;
     }
     this.isFetching = true;
-    this.lastArrivalsPollAt = Date.now();
     const currentFetchId = ++this.activeFetchId;
 
     if (this.fetchController) {
@@ -999,6 +1001,8 @@ export class TransitTrackerApp {
       this.isFetching = false;
       return;
     }
+
+    this.lastArrivalsPollAt = Date.now();
 
     let failedFetches = 0;
     const isCurrent = () => this.activeFetchId === currentFetchId && !currentSignal.aborted;

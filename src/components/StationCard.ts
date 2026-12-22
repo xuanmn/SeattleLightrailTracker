@@ -128,6 +128,12 @@ export class StationCardComponent {
     if (this.currentArrivals) {
       this.updateArrivals(this.currentArrivals);
     }
+    if (this.platform1Container.querySelector('.skeleton-row')) {
+      this.renderPlatformSkeleton(this.platform1Container);
+    }
+    if (this.platform2Container.querySelector('.skeleton-row')) {
+      this.renderPlatformSkeleton(this.platform2Container);
+    }
   }
 
   public getDirectionFilter(): StationDirectionFilter {
