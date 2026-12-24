@@ -128,10 +128,12 @@ export class StationCardComponent {
     if (this.currentArrivals) {
       this.updateArrivals(this.currentArrivals);
     }
-    if (this.platform1Container.querySelector('.skeleton-row')) {
+    const p1Skeletons = this.platform1Container.querySelectorAll('.skeleton-row').length;
+    if (p1Skeletons > 0 && p1Skeletons !== this.departuresLimit) {
       this.renderPlatformSkeleton(this.platform1Container);
     }
-    if (this.platform2Container.querySelector('.skeleton-row')) {
+    const p2Skeletons = this.platform2Container.querySelectorAll('.skeleton-row').length;
+    if (p2Skeletons > 0 && p2Skeletons !== this.departuresLimit) {
       this.renderPlatformSkeleton(this.platform2Container);
     }
   }

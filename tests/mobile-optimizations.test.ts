@@ -1005,6 +1005,18 @@ describe('Mobile Performance Optimizations', () => {
         card.setDeparturesLimit(3);
         expect(wrap.classList.contains('active')).toBe(true);
         expect(card.getElement().querySelectorAll('.platform-body')[1].querySelectorAll('.skeleton-row').length).toBe(3);
+
+        // Raising limit 3 -> 4 keeps dir1 trip keys unchanged (sameTrips === true) while still resizing dir2 skeletons to 4
+        card.setDeparturesLimit(4);
+        expect(card.getElement().querySelectorAll('.platform-body')[1].querySelectorAll('.skeleton-row').length).toBe(4);
+
+        // Unavailable card preserves "Live data unavailable" and does not inject skeletons when limit changes
+        card.setUnavailable();
+        card.setDeparturesLimit(2);
+        const bodies = card.getElement().querySelectorAll('.platform-body');
+        expect(bodies[0].textContent).toContain('Live data unavailable');
+        expect(bodies[1].textContent).toContain('Live data unavailable');
+        expect(card.getElement().querySelectorAll('.skeleton-row').length).toBe(0);
       } finally {
         card.destroy();
       }
@@ -1207,8 +1219,26 @@ describe('Mobile Performance Optimizations', () => {
         document.querySelector<HTMLButtonElement>('.settings-modal-overlay .btn-primary')!.click();
         expect(obaCallCount).toBe(callsBeforeOfflineLower);
 
-        // Reconnect and repeat 2m -> 30s after 40s while online & visible -> triggers immediate refresh
+        // Reconnect and verify 2m -> 30s while hidden does NOT trigger an immediate fetch
         setOnline(true);
+        await vi.advanceTimersByTimeAsync(25);
+        settingsBtn.click();
+        await vi.advanceTimersByTimeAsync(25);
+        clickSeg(0, '2m');
+        document.querySelector<HTMLButtonElement>('.settings-modal-overlay .btn-primary')!.click();
+        Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+        document.dispatchEvent(new Event('visibilitychange'));
+        await vi.advanceTimersByTimeAsync(40_000);
+        const callsBeforeHiddenLower = obaCallCount;
+        settingsBtn.click();
+        await vi.advanceTimersByTimeAsync(25);
+        clickSeg(0, '30s');
+        document.querySelector<HTMLButtonElement>('.settings-modal-overlay .btn-primary')!.click();
+        expect(obaCallCount).toBe(callsBeforeHiddenLower);
+
+        // Wake tab, raise to 2m, wait 40s while online & visible -> lowering 2m -> 30s triggers immediate refresh
+        Object.defineProperty(document, 'hidden', { configurable: true, value: false });
+        document.dispatchEvent(new Event('visibilitychange'));
         await vi.advanceTimersByTimeAsync(25);
         settingsBtn.click();
         await vi.advanceTimersByTimeAsync(25);
@@ -1221,7 +1251,27 @@ describe('Mobile Performance Optimizations', () => {
         clickSeg(0, '30s');
         document.querySelector<HTMLButtonElement>('.settings-modal-overlay .btn-primary')!.click();
         expect(obaCallCount).toBeGreaterThan(callsBeforeOnlineLower);
+        await vi.advanceTimersByTimeAsync(25);
+
+        // While a poll is actively in flight (after > 30s since last successful poll), lowering 2m -> 30s must NOT queue a duplicate fetch
+        settingsBtn.click();
+        await vi.advanceTimersByTimeAsync(25);
+        clickSeg(0, '2m');
+        document.querySelector<HTMLButtonElement>('.settings-modal-overlay .btn-primary')!.click();
+        holdNextOba = true;
+        await vi.advanceTimersByTimeAsync(120_000);
+        const callsDuringInFlight = obaCallCount;
+        settingsBtn.click();
+        await vi.advanceTimersByTimeAsync(25);
+        clickSeg(0, '30s');
+        document.querySelector<HTMLButtonElement>('.settings-modal-overlay .btn-primary')!.click();
+        holdNextOba = false;
+        expect(heldObaResolvers.length).toBeGreaterThan(0);
+        heldObaResolvers.splice(0).forEach((resolve) => resolve());
+        await vi.advanceTimersByTimeAsync(25);
+        expect(obaCallCount).toBe(callsDuringInFlight);
       } finally {
+        Object.defineProperty(document, 'hidden', { configurable: true, value: false });
         app?.destroy();
         if (originalOnLineDesc) {
           Object.defineProperty(navigator, 'onLine', originalOnLineDesc);

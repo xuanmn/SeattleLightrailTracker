@@ -1002,8 +1002,6 @@ export class TransitTrackerApp {
       return;
     }
 
-    this.lastArrivalsPollAt = Date.now();
-
     let failedFetches = 0;
     const isCurrent = () => this.activeFetchId === currentFetchId && !currentSignal.aborted;
 
@@ -1041,8 +1039,11 @@ export class TransitTrackerApp {
           this.showStatusBanner(
             navigator.onLine === false ? OFFLINE_MESSAGE : NETWORK_INTERRUPTED_MESSAGE
           );
-        } else if (!this.hasAlertsChunkErrorBanner) {
-          this.staleBannerEl.classList.add('hidden');
+        } else {
+          this.lastArrivalsPollAt = Date.now();
+          if (!this.hasAlertsChunkErrorBanner) {
+            this.staleBannerEl.classList.add('hidden');
+          }
         }
       }
     } catch {
