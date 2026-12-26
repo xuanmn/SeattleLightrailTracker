@@ -1061,6 +1061,7 @@ describe('Mobile Performance Optimizations', () => {
       let obaCallCount = 0;
       const heldObaResolvers: Array<() => void> = [];
       let holdNextOba = false;
+      let failNextOba = false;
 
       vi.stubGlobal(
         'fetch',
@@ -1074,6 +1075,9 @@ describe('Mobile Performance Optimizations', () => {
             });
           }
           obaCallCount++;
+          if (failNextOba) {
+            return Promise.reject(new TypeError('Transient upstream failure'));
+          }
           const payload = makeArrivalsPayload(Date.now(), `batch${obaCallCount}`);
           if (holdNextOba) {
             return new Promise((resolve) => {
@@ -1091,6 +1095,7 @@ describe('Mobile Performance Optimizations', () => {
       );
 
       const originalOnLineDesc = Object.getOwnPropertyDescriptor(navigator, 'onLine');
+      const originalHiddenDesc = Object.getOwnPropertyDescriptor(document, 'hidden');
       const setOnline = (online: boolean) => {
         Object.defineProperty(navigator, 'onLine', { configurable: true, value: online });
         window.dispatchEvent(new Event(online ? 'online' : 'offline'));
@@ -1270,8 +1275,33 @@ describe('Mobile Performance Optimizations', () => {
         heldObaResolvers.splice(0).forEach((resolve) => resolve());
         await vi.advanceTimersByTimeAsync(25);
         expect(obaCallCount).toBe(callsDuringInFlight);
+
+        // Total-failure poll must NOT stamp lastArrivalsPollAt, so lowering 2m -> 30s just 5s later triggers an immediate retry
+        settingsBtn.click();
+        await vi.advanceTimersByTimeAsync(25);
+        clickSeg(0, '2m');
+        document.querySelector<HTMLButtonElement>('.settings-modal-overlay .btn-primary')!.click();
+        const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        try {
+          failNextOba = true;
+          await vi.advanceTimersByTimeAsync(120_000);
+          failNextOba = false;
+        } finally {
+          warnSpy.mockRestore();
+        }
+        await vi.advanceTimersByTimeAsync(5_000);
+        const callsAfterFailedPoll = obaCallCount;
+        settingsBtn.click();
+        await vi.advanceTimersByTimeAsync(25);
+        clickSeg(0, '30s');
+        document.querySelector<HTMLButtonElement>('.settings-modal-overlay .btn-primary')!.click();
+        expect(obaCallCount).toBeGreaterThan(callsAfterFailedPoll);
       } finally {
-        Object.defineProperty(document, 'hidden', { configurable: true, value: false });
+        if (originalHiddenDesc) {
+          Object.defineProperty(document, 'hidden', originalHiddenDesc);
+        } else {
+          delete (document as { hidden?: boolean }).hidden;
+        }
         app?.destroy();
         if (originalOnLineDesc) {
           Object.defineProperty(navigator, 'onLine', originalOnLineDesc);
