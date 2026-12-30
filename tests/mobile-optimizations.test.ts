@@ -1281,11 +1281,15 @@ describe('Mobile Performance Optimizations', () => {
         await vi.advanceTimersByTimeAsync(25);
         clickSeg(0, '2m');
         document.querySelector<HTMLButtonElement>('.settings-modal-overlay .btn-primary')!.click();
+        const callsBeforeFailedPoll = obaCallCount;
         const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
         try {
           failNextOba = true;
           await vi.advanceTimersByTimeAsync(120_000);
           failNextOba = false;
+          expect(obaCallCount).toBeGreaterThan(callsBeforeFailedPoll);
+          expect(warnSpy).toHaveBeenCalledTimes(1);
+          expect(statusBanner.classList.contains('hidden')).toBe(false);
         } finally {
           warnSpy.mockRestore();
         }
@@ -1296,6 +1300,9 @@ describe('Mobile Performance Optimizations', () => {
         clickSeg(0, '30s');
         document.querySelector<HTMLButtonElement>('.settings-modal-overlay .btn-primary')!.click();
         expect(obaCallCount).toBeGreaterThan(callsAfterFailedPoll);
+        // Flush the triggered retry fetch so its microtasks settle before clearArrivalsCache() in finally
+        await vi.advanceTimersByTimeAsync(25);
+        expect(statusBanner.classList.contains('hidden')).toBe(true);
       } finally {
         if (originalHiddenDesc) {
           Object.defineProperty(document, 'hidden', originalHiddenDesc);
